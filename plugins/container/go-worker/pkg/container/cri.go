@@ -86,6 +86,10 @@ func (c *criEngine) copy(ctx context.Context) (Engine, error) {
 	return newCriEngine(ctx, c.logger, c.socket)
 }
 
+func (c *criEngine) Close() error {
+	return c.client.Close()
+}
+
 // Structures that maps container.Info() map
 type criInfo struct {
 	Privileged *bool `json:"privileged"`
