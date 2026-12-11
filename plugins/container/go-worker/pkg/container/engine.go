@@ -3,6 +3,7 @@ package container
 import (
 	"context"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/netip"
@@ -56,6 +57,11 @@ func (t engineType) ToCTValue() int {
 type engineGenerator func(context.Context, *slog.Logger, string) (Engine, error)
 type EngineGenerator func(ctx context.Context) (Engine, error)
 
+// ErrEngineUnsupported marks a socket that accepts connections but does not
+// serve the engine's API, such as a containerd with its CRI plugin disabled.
+// Retrying it cannot succeed.
+var ErrEngineUnsupported = errors.New("container engine API not served on this socket")
+
 // Hooked up by each engine through init()
 var engineGenerators = make(map[engineType]engineGenerator)
 
@@ -79,7 +85,11 @@ func Generators() ([]EngineGenerator, error) {
 					logger := slog.With("engine", engineName)
 					engine, err := engineGen(ctx, logger, socket)
 					if err != nil {
-						logger.LogAttrs(ctx, slog.LevelWarn, "container engine unavailable, skipping it",
+						msg := "container engine unavailable, skipping it"
+						if errors.Is(err, ErrEngineUnsupported) {
+							msg = "container engine API not served on this socket, skipping it"
+						}
+						logger.LogAttrs(ctx, slog.LevelWarn, msg,
 							slog.String("socket", socket), slog.Any("err", err))
 					}
 					return engine, err
