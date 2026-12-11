@@ -5,11 +5,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"net"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	internalapi "k8s.io/cri-api/pkg/apis"
 	v1 "k8s.io/cri-api/pkg/apis/runtime/v1"
 	remote "k8s.io/cri-client/pkg"
@@ -48,12 +51,27 @@ func getRuntime(runtime string) int {
 }
 
 func newCriEngine(ctx context.Context, logger *slog.Logger, socket string) (Engine, error) {
+	// Probe the unix socket first: remote.NewRemoteRuntimeService dials via gRPC
+	// and does not close its ClientConn on validation failure, and ignores ctx.
+	var dialer net.Dialer
+	dialCtx, cancel := WithEngineTimeout(ctx)
+	conn, err := dialer.DialContext(dialCtx, "unix", strings.TrimPrefix(socket, "unix://"))
+	cancel()
+	if err != nil {
+		return nil, err
+	}
+	_ = conn.Close()
+
 	client, err := remote.NewRemoteRuntimeService(socket, 5*time.Second, nil, nil)
 	if err != nil {
+		if status.Code(err) == codes.Unimplemented {
+			return nil, fmt.Errorf("%w: %w", ErrEngineUnsupported, err)
+		}
 		return nil, err
 	}
 	version, err := client.Version(ctx, "")
 	if err != nil {
+		_ = client.Close()
 		return nil, err
 	}
 	return &criEngine{

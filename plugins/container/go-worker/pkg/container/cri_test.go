@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -16,6 +18,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc"
 	internalapi "k8s.io/cri-api/pkg/apis"
 	v1 "k8s.io/cri-api/pkg/apis/runtime/v1"
 	remote "k8s.io/cri-client/pkg"
@@ -983,4 +986,19 @@ func TestResubscribeWait(t *testing.T) {
 			require.Equal(t, tc.want, resubscribeWait(tc.current, tc.lived))
 		})
 	}
+}
+
+// A containerd with its CRI plugin disabled, such as the one Docker Engine
+// runs, accepts connections but does not serve the runtime API.
+func TestNewCriEngineReportsUnsupportedRuntime(t *testing.T) {
+	socket := filepath.Join(t.TempDir(), "containerd.sock")
+	listener, err := net.Listen("unix", socket)
+	require.NoError(t, err)
+	server := grpc.NewServer()
+	go func() { _ = server.Serve(listener) }()
+	t.Cleanup(server.Stop)
+
+	engine, err := newCriEngine(context.Background(), slog.Default(), socket)
+	assert.Nil(t, engine)
+	assert.ErrorIs(t, err, ErrEngineUnsupported)
 }
