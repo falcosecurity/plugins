@@ -113,11 +113,16 @@ bool my_plugin::parse_async_event(const falcosecurity::parse_event_input& in)
     m_metrics.at(0).set_value((uint64_t)m_containers.size() - 1);
 
     // Update n_missing metric
-    auto val = m_metrics.at(1).value.u64;
-    if(!cinfo->m_is_pod_sandbox && cinfo->m_image.empty())
+    uint64_t n_missing = 0;
+    for(const auto& [id, container] : m_containers)
     {
-        m_metrics.at(1).set_value(val + 1);
+        if(container->m_type != CT_HOST && !container->m_is_pod_sandbox &&
+           container->m_image.empty())
+        {
+            n_missing++;
+        }
     }
+    m_metrics.at(1).set_value(n_missing);
     return true;
 }
 
