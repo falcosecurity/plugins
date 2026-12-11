@@ -156,7 +156,9 @@ bool my_plugin::init(falcosecurity::init_input& in)
     m_containers[""] = container_info::host_container_info();
 
     // Initialize metrics
-    falcosecurity::metric n_container(METRIC_N_CONTAINERS);
+    falcosecurity::metric n_container(
+            METRIC_N_CONTAINERS,
+            falcosecurity::metric_type::SS_PLUGIN_METRIC_TYPE_NON_MONOTONIC);
     n_container.set_value(0);
     m_metrics.push_back(n_container);
 
