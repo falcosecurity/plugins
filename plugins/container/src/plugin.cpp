@@ -153,17 +153,19 @@ bool my_plugin::init(falcosecurity::init_input& in)
     }
 
     // Initialize dummy host container entry
-    m_containers[""] = container_info::host_container_info();
+    m_containers.set("", container_info::host_container_info());
 
     // Initialize metrics
     falcosecurity::metric n_container(
             METRIC_N_CONTAINERS,
             falcosecurity::metric_type::SS_PLUGIN_METRIC_TYPE_NON_MONOTONIC);
-    n_container.set_value(0);
+    n_container.set_value((uint64_t)0);
     m_metrics.push_back(n_container);
 
-    falcosecurity::metric n_missing(METRIC_N_MISSING);
-    n_missing.set_value(0);
+    falcosecurity::metric n_missing(
+            METRIC_N_MISSING,
+            falcosecurity::metric_type::SS_PLUGIN_METRIC_TYPE_NON_MONOTONIC);
+    n_missing.set_value((uint64_t)0);
     m_metrics.push_back(n_missing);
 
     return true;
@@ -171,6 +173,8 @@ bool my_plugin::init(falcosecurity::init_input& in)
 
 const std::vector<falcosecurity::metric>& my_plugin::get_metrics()
 {
+    m_metrics.at(0).set_value(m_containers.n_containers());
+    m_metrics.at(1).set_value(m_containers.n_missing_images());
     return m_metrics;
 }
 
@@ -365,7 +369,7 @@ void my_plugin::on_new_process(const falcosecurity::table_entry& thread_entry,
         }
 #endif
         // Immediately cache the container metadata
-        m_containers[info->m_id] = info;
+        m_containers.set(info->m_id, info);
     }
 
     // Write thread category field
