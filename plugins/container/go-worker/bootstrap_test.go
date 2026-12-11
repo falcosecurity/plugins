@@ -98,7 +98,8 @@ func TestBootstrapEnginesSkipsUnresponsiveEngine(t *testing.T) {
 	assert.Equal(t, map[string][]string{"docker": {"/var/run/docker.sock"}}, sockets)
 	assert.Len(t, delivered, 2)
 	assert.Empty(t, deferred)
-	assert.Len(t, failed, 1)
+	// Both the unresponsive engine and the one failing to connect are retried.
+	assert.Len(t, failed, 2)
 }
 
 func TestBootstrapEnginesDoesNotRetryUnsupportedEngine(t *testing.T) {
