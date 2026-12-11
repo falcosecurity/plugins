@@ -2,6 +2,7 @@ package container
 
 import (
 	"context"
+	"io"
 	"log/slog"
 	"sync"
 	"time"
@@ -63,6 +64,13 @@ type fetcher struct {
 	// after known containers. Failed attempts use the same timer and retry
 	// queue; their count is bounded by the namespaces discovered at startup.
 	namespaces []*deferredNamespace
+	// Engines that failed to connect at startup and connected later on retry.
+	addEngineCh chan addedEngine
+}
+
+type addedEngine struct {
+	getter   getter
+	deferred *DeferredContainers
 }
 
 type namespaceEngine interface {
@@ -107,6 +115,7 @@ func NewFetcherEngine(_ context.Context, fetcherChan chan string, containerEngin
 		fetcherChan:  fetcherChan,
 		retryBackoff: containerFetchRetryBackoff,
 		maxPending:   maxPendingFetches,
+		addEngineCh:  make(chan addedEngine, 16),
 	}
 	// Only construction needs the engine index. The serving goroutine uses
 	// direct getter references, including for normal short-ID requests.
@@ -121,23 +130,8 @@ func NewFetcherEngine(_ context.Context, fetcherChan chan string, containerEngin
 		f.deferredLookups = make(map[string]deferredFetch, count)
 	}
 	for _, engine := range containerEngines {
-		copyEngine, ok := engine.(copier)
-		if !ok {
-			// We need all engines to implement the copier interface to be copied by fetcher.
-			panic("not a copier")
-		}
-		e, err := copyEngine.copy(f.ctx)
-		if e == nil {
-			// Leave the engine out rather than storing a nil getter, which
-			// would make Listen panic on the first lookup.
-			slog.Default().LogAttrs(f.ctx, slog.LevelWarn, "cannot copy container engine for on-demand lookups, skipping it",
-				slog.String("engine", engine.Name()), slog.String("socket", engine.Sock()), slog.Any("err", err))
-			continue
-		}
-		// No type check since Engine interface extends getter.
-		g := e.(getter)
-		f.getters = append(f.getters, g)
-		if copied != nil {
+		g := f.addGetter(engine)
+		if g != nil && copied != nil {
 			copied[[2]string{engine.Name(), engine.Sock()}] = g
 		}
 	}
@@ -158,6 +152,73 @@ func NewFetcherEngine(_ context.Context, fetcherChan chan string, containerEngin
 		f.deferred, f.deferredLookups = nil, nil
 	}
 	return &f
+}
+
+// addGetter copies an engine into the fetcher's getter list.
+func (f *fetcher) addGetter(engine Engine) getter {
+	g := f.copyGetter(engine)
+	if g != nil {
+		f.getters = append(f.getters, g)
+	}
+	return g
+}
+
+// copyGetter copies an engine for the fetcher's own use. It reads no state
+// the serving goroutine changes, so any goroutine may call it.
+func (f *fetcher) copyGetter(engine Engine) getter {
+	copyEngine, ok := engine.(copier)
+	if !ok {
+		// We need all engines to implement the copier interface to be copied by fetcher.
+		panic("not a copier")
+	}
+	e, err := copyEngine.copy(f.ctx)
+	if e == nil {
+		// Leave the engine out rather than storing a nil getter, which
+		// would make Listen panic on the first lookup.
+		slog.Default().LogAttrs(f.ctx, slog.LevelWarn, "cannot copy container engine for on-demand lookups, skipping it",
+			slog.String("engine", engine.Name()), slog.String("socket", engine.Sock()), slog.Any("err", err))
+		return nil
+	}
+	// No type check since Engine interface extends getter.
+	return e.(getter)
+}
+
+// EngineAdder registers a container engine that connected after startup.
+type EngineAdder interface {
+	AddEngine(ctx context.Context, engine Engine, deferred *DeferredContainers)
+}
+
+var _ EngineAdder = (*fetcher)(nil)
+
+// AddEngine registers a container engine that connected after startup so it
+// participates in on-demand lookups and any deferred startup recovery.
+// The copy connects on the caller's goroutine, so a slow runtime does not
+// stall the lookups the fetcher is serving.
+func (f *fetcher) AddEngine(ctx context.Context, engine Engine, deferred *DeferredContainers) {
+	g := f.copyGetter(engine)
+	if g == nil {
+		return
+	}
+	select {
+	case f.addEngineCh <- addedEngine{getter: g, deferred: deferred}:
+	case <-ctx.Done():
+		if c, ok := g.(io.Closer); ok {
+			_ = c.Close()
+		}
+	}
+}
+
+func (f *fetcher) applyAddedEngine(ae addedEngine) {
+	f.getters = append(f.getters, ae.getter)
+	if ae.deferred == nil {
+		return
+	}
+	f.addDeferred(ae.getter, ae.deferred.Containers)
+	if e, ok := ae.getter.(namespaceEngine); ok {
+		for _, namespace := range ae.deferred.Namespaces {
+			f.namespaces = append(f.namespaces, &deferredNamespace{engine: e, name: namespace})
+		}
+	}
 }
 
 // addDeferred is used both at construction and by background enumeration.
@@ -229,6 +290,8 @@ func (f *fetcher) serve(ctx context.Context, outCh chan<- event.Event) {
 			select {
 			case <-ctx.Done():
 				return
+			case ae := <-f.addEngineCh:
+				f.applyAddedEngine(ae)
 			case containerId, ok := <-f.fetcherChan:
 				if !ok {
 					return
@@ -243,6 +306,8 @@ func (f *fetcher) serve(ctx context.Context, outCh chan<- event.Event) {
 			select {
 			case <-ctx.Done():
 				return
+			case ae := <-f.addEngineCh:
+				f.applyAddedEngine(ae)
 			case containerId, ok := <-f.fetcherChan:
 				if !ok {
 					return
@@ -254,6 +319,8 @@ func (f *fetcher) serve(ctx context.Context, outCh chan<- event.Event) {
 				select {
 				case <-ctx.Done():
 					return
+				case ae := <-f.addEngineCh:
+					f.applyAddedEngine(ae)
 				case containerId, ok := <-f.fetcherChan:
 					if !ok {
 						return

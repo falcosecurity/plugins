@@ -63,15 +63,24 @@ func StartWorker(cb C.async_cb, initCfg *C.cchar_t, enabledSocks **C.cchar_t) un
 
 	// Create the engines and deliver all pre-existing containers through
 	// `goCb`. This runs synchronously on the caller's thread, hence bounded:
-	// the containers not inspected in time are deferred to the fetcher.
-	containerEngines, enabledEngines, deferred := bootstrapEngines(ctx, generators, goCb)
+	// the containers not inspected in time are deferred to the fetcher, and
+	// engines whose socket failed to connect are retried in the background.
+	containerEngines, enabledEngines, deferred, failedGenerators := bootstrapEngines(ctx, generators, goCb)
 
 	pluginCtx.fetchCh = make(chan string, fetchChSize)
 
 	// Always append the dummy engine that is required to
 	// be able to fetch container infos on the fly given other enabled engines.
 	// It also looks up the deferred containers in the background.
-	containerEngines = append(containerEngines, container.NewFetcherEngine(ctx, pluginCtx.fetchCh, containerEngines, deferred))
+	fetcherEngine := container.NewFetcherEngine(ctx, pluginCtx.fetchCh, containerEngines, deferred)
+	containerEngines = append(containerEngines, fetcherEngine)
+
+	var onEngineAdded func(container.Engine, *container.DeferredContainers)
+	if adder, ok := fetcherEngine.(container.EngineAdder); ok {
+		onEngineAdded = func(e container.Engine, d *container.DeferredContainers) {
+			adder.AddEngine(ctx, e, d)
+		}
+	}
 
 	// Store json of attached sockets in `enabledSocks`
 	bytes, _ := json.Marshal(enabledEngines)
@@ -81,7 +90,7 @@ func StartWorker(cb C.async_cb, initCfg *C.cchar_t, enabledSocks **C.cchar_t) un
 	pluginCtx.wg.Add(1)
 	go func() {
 		defer pluginCtx.wg.Done()
-		workerLoop(ctx, goCb, containerEngines, &pluginCtx.wg)
+		workerLoopWithRetry(ctx, goCb, containerEngines, failedGenerators, onEngineAdded, &pluginCtx.wg)
 	}()
 	h := cgo.NewHandle(&pluginCtx)
 	pluginCtx.pinner.Pin(&h)
