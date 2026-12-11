@@ -55,7 +55,8 @@ type recoveredEngine struct {
 // containers it already knows about to cb, flagged as initial state.
 // StartWorker runs it on the caller's thread, so no runtime socket may stall
 // it: each engine gets at most the configured engine timeout to list its
-// containers, and one that does not answer in time is logged and left out.
+// containers, and one that does not answer in time is logged and returned with
+// the failed generators, for the worker to retry in the background.
 // An engine that answers but does not finish inspecting its containers in
 // time is kept: only the containers it did inspect are delivered, the others
 // are returned as deferred, for the fetcher to look them up in the background
@@ -92,8 +93,10 @@ func bootstrapEngines(ctx context.Context, generators []container.EngineGenerato
 				slog.Duration("timeout", config.GetEngineTimeout()), slog.Int("inspected", len(containers)), slog.Int("not_inspected", len(incomplete.NotInspected)), slog.Int("namespaces_not_enumerated", len(incomplete.NotEnumerated)))
 			deferred = append(deferred, container.DeferredContainers{Engine: engine, Containers: incomplete.NotInspected, Namespaces: incomplete.NotEnumerated})
 		case err != nil && timedOut:
-			logger.LogAttrs(ctx, slog.LevelWarn, "container engine did not answer within the engine timeout, skipping it for the rest of this run: its containers will have no metadata",
+			logger.LogAttrs(ctx, slog.LevelWarn, "container engine did not answer within the engine timeout, will retry in background: its containers have no metadata until then",
 				slog.Duration("timeout", config.GetEngineTimeout()), slog.Any("err", err))
+			closeEngine(engine)
+			failed = append(failed, generator)
 			continue
 		case err != nil && ctx.Err() != nil:
 			logger.LogAttrs(ctx, slog.LevelWarn, "worker stopped during the initial container listing",
