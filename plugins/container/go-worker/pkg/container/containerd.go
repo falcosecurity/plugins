@@ -42,6 +42,10 @@ func (c *containerdEngine) copy(ctx context.Context) (Engine, error) {
 	return newContainerdEngine(ctx, nil, c.socket)
 }
 
+func (c *containerdEngine) Close() error {
+	return c.client.Close()
+}
+
 // ctrToInfo retains best-effort metadata on error. Return inspection errors too:
 // an RPC can report a deadline before the caller's context observes it.
 func (c *containerdEngine) ctrToInfo(namespacedContext context.Context, container containerd.Container) (event.Info, error) {
