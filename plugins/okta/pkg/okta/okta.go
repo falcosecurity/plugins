@@ -243,6 +243,11 @@ func (oktaPlugin *Plugin) Extract(req sdk.ExtractRequest, evt sdk.EventReader) e
 	data := oktaPlugin.lastLogEvent
 
 	if evt.EventNum() != oktaPlugin.lastEventNum {
+		// Decode into a zero value: json.Unmarshal leaves fields that are
+		// absent or null in the input untouched, so reusing the previous
+		// event's struct would leak its values into this event.
+		data = LogEvent{}
+
 		rawData, err := io.ReadAll(evt.Reader())
 		if err != nil {
 			return err
