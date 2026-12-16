@@ -26,9 +26,7 @@ bool containerd::resolve(const std::string& cgroup, std::string& container_id)
         // /machine.slice/machine-qemu\x2d1\x2dvm.scope/libvirt/emulator for a
         // libvirt VM), that would otherwise be taken for a containerd
         // container named after the unit.
-        const auto id_start = cgroup.rfind(containerd_namespace) +
-                              containerd_namespace.size();
-        if(cgroup.find('/', id_start) != std::string::npos)
+        if(cgroup.find('/', m_matcher.last()) != std::string::npos)
         {
             return false;
         }

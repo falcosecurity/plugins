@@ -138,6 +138,9 @@ INSTANTIATE_TEST_SUITE_P(
                 {.name = "systemd_service_subcgroup",
                  .cgroup = "/system.slice/foo.service/payload",
                  .should_match = false},
+                {.name = "systemd_service_subcgroup_repeated_slice",
+                 .cgroup = "/system.slice/foo.service/system.slice/payload",
+                 .should_match = false},
                 {.name = "libvirt_qemu_emulator",
                  .cgroup = "/machine.slice/machine-qemu\\x2d1\\x2dvm.scope/"
                            "libvirt/emulator",
