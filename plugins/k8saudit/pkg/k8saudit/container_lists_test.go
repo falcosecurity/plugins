@@ -73,3 +73,56 @@ func Test_ContainerListFieldsAreSeparate(t *testing.T) {
 		t.Errorf("initContainers.image not extracted: got %q", got)
 	}
 }
+
+func Test_EffRunAsReadsSecurityContext(t *testing.T) {
+	e := &Plugin{}
+
+	extract := func(field string, index int, raw string) string {
+		v, err := fastjson.Parse(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := &capturingRequest{testExtractRequest: testExtractRequest{field: field, isList: true}}
+		if index >= 0 {
+			req.argPresent = true
+			req.argIndex = uint64(index)
+		}
+		if err := e.ExtractFromJSON(req, v); err != nil {
+			return err.Error()
+		}
+		return fmt.Sprintf("%v", req.captured)
+	}
+
+	pod := `{"auditID":"a","requestObject":{"spec":{` +
+		`"securityContext":{"runAsUser":1000,"runAsGroup":3000},` +
+		`"containers":[{"name":"a","securityContext":{"runAsUser":2000}},{"name":"b"}],` +
+		`"initContainers":[{"name":"i","securityContext":{"runAsUser":0,"runAsGroup":4000}}]}}}`
+
+	tests := []struct {
+		field string
+		index int
+		want  string
+	}{
+		{"ka.req.pod.containers.eff_run_as_user", -1, "[2000 1000]"},
+		{"ka.req.pod.containers.eff_run_as_group", -1, "[3000 3000]"},
+		{"ka.req.pod.initContainers.eff_run_as_group", -1, "[4000]"},
+		// an explicit 0 overrides the pod value
+		{"ka.req.pod.initContainers.eff_run_as_user", -1, "[0]"},
+		// an indexed container without its own value inherits the pod value
+		{"ka.req.pod.containers.eff_run_as_user", 0, "[2000]"},
+		{"ka.req.pod.containers.eff_run_as_user", 1, "[1000]"},
+		{"ka.req.pod.containers.eff_run_as_user", 2, ErrExtractNotAvailable.Error()},
+		{"ka.req.pod.ephemeralContainers.eff_run_as_user", -1, ErrExtractNotAvailable.Error()},
+	}
+	for _, tt := range tests {
+		if got := extract(tt.field, tt.index, pod); got != tt.want {
+			t.Errorf("%s[%d]: got %q, want %q", tt.field, tt.index, got, tt.want)
+		}
+	}
+
+	// without any securityContext the effective ids default to 0
+	bare := `{"auditID":"a","requestObject":{"spec":{"containers":[{"name":"a"}]}}}`
+	if got := extract("ka.req.pod.containers.eff_run_as_user", 0, bare); got != "[0]" {
+		t.Errorf("default eff_run_as_user[0]: got %q, want %q", got, "[0]")
+	}
+}
