@@ -177,3 +177,17 @@ func testPodman(t *testing.T, withFetcher bool) {
 func TestPodman(t *testing.T) {
 	testPodman(t, false)
 }
+
+func TestPodmanPortMappings(t *testing.T) {
+	ctr := &define.InspectContainerData{
+		NetworkSettings: &define.InspectNetworkSettings{
+			Ports: map[string][]define.InspectHostPort{
+				"80/tcp":  {{HostIP: "0.0.0.0", HostPort: "8080"}},
+				"53/udp":  {{HostIP: "0.0.0.0", HostPort: "5353"}},
+				"443/tcp": nil,
+			},
+		},
+	}
+	info := (&podmanEngine{}).ctrToInfo(ctr)
+	assert.Equal(t, []event.PortMapping{{HostIP: 0, HostPort: 8080, ContainerPort: 80}}, info.Container.PortMappings)
+}
