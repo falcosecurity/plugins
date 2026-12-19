@@ -68,7 +68,11 @@ func newCriClient(ctx context.Context, socket string) (*criClient, *v1.VersionRe
 		return nil, nil, err
 	}
 	c := &criClient{conn: conn, rt: v1.NewRuntimeServiceClient(conn)}
-	version, err := c.Version(ctx, "")
+	// Version caps the call at criCallTimeout; the engine timeout may be
+	// shorter. The engine keeps ctx itself, so bound only this check.
+	checkCtx, cancel := WithEngineTimeout(ctx)
+	defer cancel()
+	version, err := c.Version(checkCtx, "")
 	if err != nil {
 		_ = conn.Close()
 		if status.Code(err) == codes.Unimplemented {
