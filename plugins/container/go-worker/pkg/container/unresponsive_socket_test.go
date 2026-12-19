@@ -12,6 +12,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	"github.com/falcosecurity/plugins/plugins/container/go-worker/pkg/config"
 )
@@ -84,4 +86,17 @@ func TestContainerdListHonoursContextOnUnresponsiveSocket(t *testing.T) {
 	_, err = engine.List(ctx)
 	assert.Error(t, err)
 	assert.Less(t, time.Since(start), 5*time.Second)
+}
+
+// newCriEngine must give up on a socket that never answers within the engine
+// timeout, not after its own 5 s per-call limit.
+func TestNewCriEngineHonoursEngineTimeoutOnUnresponsiveSocket(t *testing.T) {
+	setEngineTimeout(t, 1)
+	socket := newUnresponsiveSocket(t)
+
+	start := time.Now()
+	engine, err := newCriEngine(context.Background(), slog.Default(), socket)
+	assert.Nil(t, engine)
+	assert.Equal(t, codes.DeadlineExceeded, status.Code(err), "err: %v", err)
+	assert.Less(t, time.Since(start), 3*time.Second)
 }
