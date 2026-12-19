@@ -10,9 +10,7 @@ import (
 	"sync"
 	"time"
 
-	internalapi "k8s.io/cri-api/pkg/apis"
 	v1 "k8s.io/cri-api/pkg/apis/runtime/v1"
-	remote "k8s.io/cri-client/pkg"
 
 	"github.com/falcosecurity/plugins/plugins/container/go-worker/pkg/config"
 	"github.com/falcosecurity/plugins/plugins/container/go-worker/pkg/event"
@@ -33,7 +31,7 @@ func init() {
 
 type criEngine struct {
 	logger  *slog.Logger
-	client  internalapi.RuntimeService
+	client  criRuntime
 	runtime int // as CT_FOO value
 	socket  string
 }
@@ -48,11 +46,7 @@ func getRuntime(runtime string) int {
 }
 
 func newCriEngine(ctx context.Context, logger *slog.Logger, socket string) (Engine, error) {
-	client, err := remote.NewRemoteRuntimeService(socket, 5*time.Second, nil, nil)
-	if err != nil {
-		return nil, err
-	}
-	version, err := client.Version(ctx, "")
+	client, version, err := newCriClient(ctx, socket)
 	if err != nil {
 		return nil, err
 	}

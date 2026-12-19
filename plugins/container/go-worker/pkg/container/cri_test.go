@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -16,7 +18,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	internalapi "k8s.io/cri-api/pkg/apis"
+	"google.golang.org/grpc"
 	v1 "k8s.io/cri-api/pkg/apis/runtime/v1"
 	remote "k8s.io/cri-client/pkg"
 	"k8s.io/cri-client/pkg/fake"
@@ -486,7 +488,7 @@ func TestCRI(t *testing.T) {
 
 // mockRuntimeService wraps a RuntimeService and allows injecting events into GetContainerEvents
 type mockRuntimeService struct {
-	internalapi.RuntimeService
+	criRuntime
 	eventsToSend []*v1.ContainerEventResponse
 }
 
@@ -605,7 +607,7 @@ func TestCRIListen(t *testing.T) {
 			config.Load(fmt.Sprintf(`{"hooks": %d}`, tt.hooks))
 
 			mockClient := &mockRuntimeService{
-				RuntimeService: criEngine.client,
+				criRuntime: criEngine.client,
 				eventsToSend: []*v1.ContainerEventResponse{{
 					ContainerId:        containerID,
 					ContainerEventType: tt.eventType,
@@ -659,7 +661,7 @@ func TestCRIListen(t *testing.T) {
 }
 
 type shutdownRuntimeService struct {
-	internalapi.RuntimeService
+	criRuntime
 	inspecting   chan struct{}
 	release      chan struct{}
 	queued       chan struct{}
@@ -788,7 +790,7 @@ func TestCRIListenInitialErrorStopsProducer(t *testing.T) {
 // restartingRuntimeService serves one batch of events per call to
 // GetContainerEvents, then ends the stream the way a runtime restart does.
 type restartingRuntimeService struct {
-	internalapi.RuntimeService
+	criRuntime
 	mu     sync.Mutex
 	rounds [][]*v1.ContainerEventResponse
 	calls  int
@@ -841,7 +843,7 @@ func TestCRIListenResubscribes(t *testing.T) {
 
 	before, after := containerFor(t, fakeRuntime, "before_restart"), containerFor(t, fakeRuntime, "after_restart")
 	criEngine.client = &restartingRuntimeService{
-		RuntimeService: criEngine.client,
+		criRuntime: criEngine.client,
 		rounds: [][]*v1.ContainerEventResponse{
 			{{ContainerId: before, ContainerEventType: v1.ContainerEventType_CONTAINER_CREATED_EVENT, CreatedAt: time.Now().UnixNano()}},
 			{{ContainerId: after, ContainerEventType: v1.ContainerEventType_CONTAINER_CREATED_EVENT, CreatedAt: time.Now().UnixNano()}},
@@ -871,7 +873,7 @@ func TestCRIListenResubscribes(t *testing.T) {
 // stallingRuntimeService wraps a RuntimeService and hangs the status request
 // at index stallAt, in call order, until its context is done.
 type stallingRuntimeService struct {
-	internalapi.RuntimeService
+	criRuntime
 	stallAt int
 	calls   atomic.Int32
 }
@@ -881,7 +883,7 @@ func (s *stallingRuntimeService) ContainerStatus(ctx context.Context, containerI
 		<-ctx.Done()
 		return nil, ctx.Err()
 	}
-	return s.RuntimeService.ContainerStatus(ctx, containerID, verbose)
+	return s.criRuntime.ContainerStatus(ctx, containerID, verbose)
 }
 
 func TestCRIListStopsInspectingOnceTheContextIsDone(t *testing.T) {
@@ -901,7 +903,7 @@ func TestCRIListStopsInspectingOnceTheContextIsDone(t *testing.T) {
 	// Six containers, the third status request never answers: with a 200ms
 	// deadline the listing returns the two containers inspected so far, with
 	// their whole metadata, and leaves the other four to the background lookups.
-	stalling := &stallingRuntimeService{RuntimeService: criEngine.client, stallAt: 2}
+	stalling := &stallingRuntimeService{criRuntime: criEngine.client, stallAt: 2}
 	criEngine.client = stalling
 
 	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
@@ -983,4 +985,99 @@ func TestResubscribeWait(t *testing.T) {
 			require.Equal(t, tc.want, resubscribeWait(tc.current, tc.lived))
 		})
 	}
+}
+
+// A containerd with its CRI plugin disabled, such as the one Docker Engine
+// runs, accepts connections but does not serve the runtime API.
+func TestNewCriEngineReportsUnsupportedRuntime(t *testing.T) {
+	socket := filepath.Join(t.TempDir(), "containerd.sock")
+	listener, err := net.Listen("unix", socket)
+	require.NoError(t, err)
+	server := grpc.NewServer()
+	go func() { _ = server.Serve(listener) }()
+	t.Cleanup(server.Stop)
+
+	engine, err := newCriEngine(context.Background(), slog.Default(), socket)
+	assert.Nil(t, engine)
+	assert.ErrorIs(t, err, ErrEngineUnsupported)
+}
+
+// countingListener records how many connections the server accepted and how
+// many of them the server has since closed. A gRPC server closes its side
+// once the client hangs up, so open == accepted - closed is the number of
+// client connections still alive.
+type countingListener struct {
+	net.Listener
+	accepted atomic.Int64
+	closed   atomic.Int64
+}
+
+func (l *countingListener) Accept() (net.Conn, error) {
+	conn, err := l.Listener.Accept()
+	if err != nil {
+		return nil, err
+	}
+	l.accepted.Add(1)
+	return &countingConn{Conn: conn, closed: &l.closed}, nil
+}
+
+func (l *countingListener) open() int64 { return l.accepted.Load() - l.closed.Load() }
+
+type countingConn struct {
+	net.Conn
+	once   sync.Once
+	closed *atomic.Int64
+}
+
+func (c *countingConn) Close() error {
+	c.once.Do(func() { c.closed.Add(1) })
+	return c.Conn.Close()
+}
+
+func serveCounting(t *testing.T, register func(*grpc.Server)) (string, *countingListener) {
+	t.Helper()
+	socket := filepath.Join(t.TempDir(), "cri.sock")
+	l, err := net.Listen("unix", socket)
+	require.NoError(t, err)
+	listener := &countingListener{Listener: l}
+	server := grpc.NewServer()
+	register(server)
+	go func() { _ = server.Serve(listener) }()
+	t.Cleanup(server.Stop)
+	return socket, listener
+}
+
+// newCriEngine must not leave a gRPC connection open to a socket that does not
+// serve CRI.
+func TestNewCriEngineClosesConnectionOnUnsupportedRuntime(t *testing.T) {
+	socket, listener := serveCounting(t, func(*grpc.Server) {})
+
+	engine, err := newCriEngine(context.Background(), slog.Default(), socket)
+	require.Nil(t, engine)
+	require.ErrorIs(t, err, ErrEngineUnsupported)
+
+	require.Positive(t, listener.accepted.Load())
+	require.Eventually(t, func() bool { return listener.open() == 0 }, 2*time.Second, 10*time.Millisecond,
+		"connections still open: accepted=%d closed=%d", listener.accepted.Load(), listener.closed.Load())
+}
+
+// On a real CRI runtime, newCriEngine keeps exactly one connection: the one
+// the engine uses.
+func TestNewCriEngineKeepsOnlyEngineConnection(t *testing.T) {
+	socket, listener := serveCounting(t, func(s *grpc.Server) {
+		v1.RegisterRuntimeServiceServer(s, fake.NewFakeRemoteRuntime())
+	})
+
+	engine, err := newCriEngine(context.Background(), slog.Default(), "unix://"+socket)
+	require.NoError(t, err)
+	require.NotNil(t, engine)
+	_, err = engine.(*criEngine).client.Version(context.Background(), "")
+	require.NoError(t, err)
+
+	require.Eventually(t, func() bool { return listener.open() == 1 }, 2*time.Second, 10*time.Millisecond,
+		"accepted=%d closed=%d", listener.accepted.Load(), listener.closed.Load())
+	require.Never(t, func() bool { return listener.open() != 1 }, 300*time.Millisecond, 10*time.Millisecond)
+
+	require.NoError(t, engine.(*criEngine).client.Close())
+	require.Eventually(t, func() bool { return listener.open() == 0 }, 2*time.Second, 10*time.Millisecond)
 }
