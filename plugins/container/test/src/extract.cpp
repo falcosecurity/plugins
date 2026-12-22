@@ -15,6 +15,7 @@ limitations under the License.
 
 */
 
+#include <algorithm>
 #include <string>
 
 #include <gtest/gtest.h>
@@ -404,4 +405,142 @@ TEST_F(sinsp_with_test_input, plugin_container_extract_on_async_event)
     // proc.is_container_healthcheck, proc.is_container_liveness_probe,
     // proc.is_container_readiness_probe are deprecated and no longer extract
     // values.
+}
+
+static const metrics_v2* find_metric(const std::vector<metrics_v2>& metrics,
+                                     const std::string& name)
+{
+    auto it = std::find_if(metrics.begin(), metrics.end(),
+                           [&](const metrics_v2& m) { return m.name == name; });
+    return it == metrics.end() ? nullptr : &*it;
+}
+
+static void expect_container_metrics(sinsp_plugin& plugin,
+                                     uint64_t n_containers, uint64_t n_missing)
+{
+    auto metrics = plugin.get_metrics();
+    auto containers = find_metric(metrics, "container.n_containers");
+    auto missing = find_metric(metrics, "container.n_missing_container_images");
+    ASSERT_NE(containers, nullptr);
+    ASSERT_NE(missing, nullptr);
+    EXPECT_EQ(containers->value.u64, n_containers);
+    EXPECT_EQ(missing->value.u64, n_missing);
+    EXPECT_EQ(containers->type, METRIC_VALUE_TYPE_U64);
+    EXPECT_EQ(missing->type, METRIC_VALUE_TYPE_U64);
+    EXPECT_EQ(containers->metric_type,
+              METRIC_VALUE_METRIC_TYPE_NON_MONOTONIC_CURRENT);
+    EXPECT_EQ(missing->metric_type,
+              METRIC_VALUE_METRIC_TYPE_NON_MONOTONIC_CURRENT);
+}
+
+TEST_F(sinsp_with_test_input, plugin_container_metrics_track_current_state)
+{
+    filter_check_list pl_flist;
+    auto plugin_owner = assert_plugin_initialization(m_inspector, pl_flist);
+
+    add_default_init_thread();
+    open_inspector();
+
+    auto send = [&](const char* name, const std::string& json)
+    {
+        scap_const_sized_buffer buf = {json.c_str(), json.size() + 1};
+        uint64_t ts = increasing_ts();
+        add_async_event(ts, INIT_TID, PPME_ASYNCEVENT_E, 3, (uint32_t)0, name,
+                        buf);
+        // Async events are only dequeued ahead of a later syscall event
+        ASSERT_NE(generate_execve_enter_and_exit_event(
+                          0, INIT_TID, INIT_TID, INIT_PID, INIT_PTID, "init",
+                          "init", "/lib/systemd/systemd", {}),
+                  nullptr);
+    };
+    auto expect_metrics =
+            [&](const char* step, uint64_t n_containers, uint64_t n_missing)
+    {
+        SCOPED_TRACE(step);
+        expect_container_metrics(*plugin_owner, n_containers, n_missing);
+    };
+
+    const std::string a_no_image =
+            R"({"container": {"type": 0, "id": "aaaaaaaaaaaa"}})";
+    const std::string a_with_image =
+            R"({"container": {"type": 0, "id": "aaaaaaaaaaaa", "image": "busybox"}})";
+    const std::string b_with_image =
+            R"({"container": {"type": 0, "id": "bbbbbbbbbbbb", "image": "nginx"}})";
+    // The containerd engine sends this when it cannot load a deleted container
+    const std::string b_removed_no_image =
+            R"({"container": {"type": 0, "id": "bbbbbbbbbbbb"}})";
+    const std::string sandbox =
+            R"({"container": {"type": 0, "id": "cccccccccccc", "is_pod_sandbox": true}})";
+
+    expect_metrics("initial state", 0, 0);
+
+    send("container", a_no_image);
+    expect_metrics("add a container without image", 1, 1);
+
+    // Engines send an added event for each lifecycle change
+    send("container", a_no_image);
+    expect_metrics("add the same container again", 1, 1);
+
+    send("container", b_with_image);
+    expect_metrics("add a container with image", 2, 1);
+
+    send("container", sandbox);
+    expect_metrics("add a pod sandbox without image", 3, 1);
+
+    send("container_removed", b_removed_no_image);
+    expect_metrics("remove the container with image", 2, 1);
+
+    send("container_removed", sandbox);
+    expect_metrics("remove the pod sandbox", 1, 1);
+
+    send("container", a_with_image);
+    expect_metrics("update the container with its image", 1, 0);
+
+    send("container_removed", a_with_image);
+    expect_metrics("remove the last container", 0, 0);
+}
+
+TEST_F(sinsp_with_test_input,
+       plugin_container_metrics_follow_legacy_events_and_table_writes)
+{
+    filter_check_list pl_flist;
+    auto plugin_owner = assert_plugin_initialization(m_inspector, pl_flist);
+
+    add_default_init_thread();
+    open_inspector();
+
+    const std::string a_no_image =
+            R"({"container": {"type": 0, "id": "aaaaaaaaaaaa"}})";
+    const std::string b_with_image =
+            R"({"container": {"type": 0, "id": "bbbbbbbbbbbb", "image": "nginx"}})";
+
+    // Capture files from older versions carry container_json events instead
+    // of the plugin's async events
+    for(const auto& json : {a_no_image, b_with_image})
+    {
+        add_event_advance_ts(increasing_ts(), -1, PPME_CONTAINER_JSON_2_E, 1,
+                             json.c_str());
+    }
+    {
+        SCOPED_TRACE("add containers from container_json events");
+        expect_container_metrics(*plugin_owner, 2, 1);
+    }
+
+    auto base_table = m_inspector.get_table_registry()->get_table<std::string>(
+            "containers");
+    ASSERT_NE(base_table, nullptr);
+    libsinsp::state::sinsp_table_owner owner;
+    sinsp_table<std::string> table(&owner, base_table);
+
+    table.erase_entry("aaaaaaaaaaaa");
+    {
+        SCOPED_TRACE("erase a container through the table API");
+        expect_container_metrics(*plugin_owner, 1, 0);
+    }
+
+    table.clear_entries();
+    {
+        SCOPED_TRACE("clear the table through the table API");
+        expect_container_metrics(*plugin_owner, 0, 0);
+    }
 }
