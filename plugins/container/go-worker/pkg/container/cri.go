@@ -392,7 +392,7 @@ func (c *criEngine) get(ctx context.Context, containerId string) (*event.Event, 
 	}
 	ctr := ctrs[0]
 	container, err := c.client.ContainerStatus(ctx, ctr.Id, true)
-	if err == nil {
+	if err == nil && container.Status != nil {
 		podSandboxStatus, _ := c.client.PodSandboxStatus(ctx, ctr.GetPodSandboxId(), false)
 		if podSandboxStatus == nil {
 			podSandboxStatus = &v1.PodSandboxStatusResponse{}
@@ -597,7 +597,7 @@ func (c *criEngine) sendAsyncEvent(ctx context.Context, evt *v1.ContainerEventRe
 	var info event.Info
 	returnInfo := true
 	ctr, err := c.client.ContainerStatus(ctx, evt.ContainerId, returnInfo)
-	if err != nil || ctr == nil {
+	if err != nil || ctr == nil || ctr.Status == nil {
 		info = event.Info{
 			Container: event.Container{
 				Type:         c.runtime,
