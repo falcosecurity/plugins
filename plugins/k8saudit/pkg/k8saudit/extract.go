@@ -466,7 +466,7 @@ func (e *Plugin) extractContainerField(req sdk.ExtractRequest, jsonValue *fastjs
 		}
 		req.SetValue(e.arrayAsStringsSkipNil(arr))
 	case "eff_run_as_user":
-		values, err := e.readFromContainerEffectively(jsonValue, list, indexFilter, "runAsUser")
+		values, err := e.readFromContainerEffectively(jsonValue, list, indexFilter, "securityContext", "runAsUser")
 		if err != nil {
 			return err
 		}
@@ -478,7 +478,7 @@ func (e *Plugin) extractContainerField(req sdk.ExtractRequest, jsonValue *fastjs
 		}
 		req.SetValue(e.arrayAsStringsSkipNil(arr))
 	case "eff_run_as_group":
-		values, err := e.readFromContainerEffectively(jsonValue, list, indexFilter, "runAsGroup")
+		values, err := e.readFromContainerEffectively(jsonValue, list, indexFilter, "securityContext", "runAsGroup")
 		if err != nil {
 			return err
 		}
@@ -711,11 +711,23 @@ func (e *Plugin) readFromContainerEffectively(jsonValue *fastjson.Value, list st
 			return nil, err
 		}
 	}
-	arr, err := e.getContainerValues(jsonValue, list, indexFilter, keys...)
-	if err != nil {
-		return nil, err
+	containers := jsonValue.Get("requestObject", "spec", list)
+	if containers == nil || containers.Type() != fastjson.TypeArray {
+		return nil, ErrExtractNotAvailable
 	}
-	return e.arrayAsStringsWithDefault(arr, podID), nil
+	arr := containers.GetArray()
+	if indexFilter != noIndexFilter {
+		if indexFilter >= len(arr) {
+			return nil, ErrExtractNotAvailable
+		}
+		arr = arr[indexFilter : indexFilter+1]
+	}
+	// a container without its own value inherits the pod value
+	var values []*fastjson.Value
+	for _, c := range arr {
+		values = append(values, c.Get(keys...))
+	}
+	return e.arrayAsStringsWithDefault(values, podID), nil
 }
 
 func (e *Plugin) extractRulesField(req sdk.ExtractRequest, jsonValue *fastjson.Value, keys ...string) error {
