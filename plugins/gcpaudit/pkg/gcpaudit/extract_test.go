@@ -246,6 +246,70 @@ func TestExtractPolicyDeltaAbsent(t *testing.T) {
 	}
 }
 
+// authInfoRequestEvent carries the two JSON-valued fields that every rule in
+// gcp_auditlog_rules.yaml prints: protoPayload.authorizationInfo (a JSON array)
+// and protoPayload.request (a JSON object). It is modelled on the SetIamPolicy
+// entry in Google's audit log reference, trimmed to the fields the plugin reads.
+const authInfoRequestEvent = `{
+  "protoPayload": {
+    "@type": "type.googleapis.com/google.cloud.audit.AuditLog",
+    "serviceName": "cloudresourcemanager.googleapis.com",
+    "methodName": "SetIamPolicy",
+    "authorizationInfo": [
+      {"resource": "projects/my-project", "permission": "resourcemanager.projects.setIamPolicy", "granted": true}
+    ],
+    "request": {
+      "@type": "type.googleapis.com/google.iam.v1.SetIamPolicyRequest",
+      "resource": "projects/my-project",
+      "policy": {"bindings": [{"role": "roles/owner", "members": ["user:attacker@example.com"]}]}
+    }
+  },
+  "resource": {"type": "project", "labels": {"project_id": "my-project"}}
+}`
+
+// TestExtractAuthorizationInfo guards gcp.authorizationInfo, which is a JSON
+// array in the audit log. Like gcp.policyDelta before #1351, it cannot go
+// through the generic string tail of Extract: fastjson's GetStringBytes returns
+// nil for a non-string value, so the field came back empty for every event even
+// though every rule in the ruleset prints it.
+func TestExtractAuthorizationInfo(t *testing.T) {
+	got := extractField(t, 0, "gcp.authorizationInfo", authInfoRequestEvent)
+	if got == "" {
+		t.Fatalf("gcp.authorizationInfo is empty; the JSON array was not serialized")
+	}
+	for _, want := range []string{`"permission":"resourcemanager.projects.setIamPolicy"`, `"granted":true`} {
+		if !strings.Contains(got, want) {
+			t.Errorf("gcp.authorizationInfo = %s, want it to contain %s", got, want)
+		}
+	}
+}
+
+// TestExtractRequest guards gcp.request, the raw API request, which is a JSON
+// object and so hits the same non-string tail problem as gcp.authorizationInfo.
+func TestExtractRequest(t *testing.T) {
+	got := extractField(t, 0, "gcp.request", authInfoRequestEvent)
+	if got == "" {
+		t.Fatalf("gcp.request is empty; the JSON object was not serialized")
+	}
+	for _, want := range []string{`"resource":"projects/my-project"`, `"role":"roles/owner"`} {
+		if !strings.Contains(got, want) {
+			t.Errorf("gcp.request = %s, want it to contain %s", got, want)
+		}
+	}
+}
+
+// TestExtractAuthInfoRequestAbsent checks that an event without these fields
+// yields an empty field and no error, rather than a bogus value.
+func TestExtractAuthInfoRequestAbsent(t *testing.T) {
+	const bare = `{"protoPayload":{"methodName":"storage.buckets.get"},"resource":{"type":"gcs_bucket"}}`
+	if got := extractField(t, 0, "gcp.authorizationInfo", bare); got != "" {
+		t.Errorf("gcp.authorizationInfo = %q, want empty", got)
+	}
+	if got := extractField(t, 1, "gcp.request", bare); got != "" {
+		t.Errorf("gcp.request = %q, want empty", got)
+	}
+}
+
 // TestPolicyDeltaPathPriority pins the order the payload locations are probed
 // in, so a BigQuery event that also carries an empty serviceData wrapper still
 // resolves to datasetChange.
