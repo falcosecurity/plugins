@@ -93,12 +93,30 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "66e644424fada9fff4fdc63848db1732fb69b626e8328202ef55c03df1f4d939"
 dependencies = [
  "assert_matches",
- "aya-obj",
+ "aya-obj 0.3.0",
  "bitflags",
  "hashbrown 0.17.1",
  "libc",
  "log",
- "object",
+ "object 0.39.1",
+ "once_cell",
+ "scopeguard",
+ "thiserror",
+]
+
+[[package]]
+name = "aya"
+version = "0.16.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3c193744eaa31250fd29ceb101a85219ae3cc26ea595a2cdb848df5a866cf19e"
+dependencies = [
+ "assert_matches",
+ "aya-obj 0.6.0",
+ "bitflags",
+ "hashbrown 0.17.1",
+ "libc",
+ "log",
+ "object 0.40.0",
  "once_cell",
  "scopeguard",
  "thiserror",
@@ -162,12 +180,12 @@ dependencies = [
 
 [[package]]
 name = "aya-log"
-version = "0.3.0"
+version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "476912cd6322ecf481a48f9db82207406a472563875eef014e927800522aac5c"
+checksum = "425a0093e7b0f87ef6fd0fcc33c33c7e9658dc2a2693b657195785c8b36efb04"
 dependencies = [
- "aya",
- "aya-log-common",
+ "aya 0.16.0",
+ "aya-log-common 0.3.0",
  "log",
  "thiserror",
 ]
@@ -182,13 +200,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "aya-log-common"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ab343b69a6419491a44f99d37e1782226f0c59bcf1c26e00e3df537a5f87d676"
+dependencies = [
+ "num_enum",
+]
+
+[[package]]
 name = "aya-log-ebpf"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9d6b48fdc4454a2474f89970d6c6fdd1f9a9da5190d3c824d9341c6666831316"
 dependencies = [
  "aya-ebpf",
- "aya-log-common",
+ "aya-log-common 0.2.0",
  "aya-log-ebpf-macros",
 ]
 
@@ -198,7 +225,7 @@ version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "13a22cc8e903fb5241357d2f48f26afc3fb9dcb7febe54405e94707cf73e5918"
 dependencies = [
- "aya-log-common",
+ "aya-log-common 0.2.0",
  "aya-log-parser",
  "proc-macro2",
  "quote",
@@ -211,7 +238,7 @@ version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f52d032162a42a191cd9b4ac35a212848c08b9335d2c9a92eaef8f281792757a"
 dependencies = [
- "aya-log-common",
+ "aya-log-common 0.2.0",
 ]
 
 [[package]]
@@ -222,7 +249,19 @@ checksum = "8c76b9c75d9cdc155ff8f6a06d61e873f67bf47be8cfa92a3b5aaea43f4b4077"
 dependencies = [
  "bytes",
  "log",
- "object",
+ "object 0.39.1",
+ "thiserror",
+]
+
+[[package]]
+name = "aya-obj"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "66254e485eda05c8ab20b83fb55ea4bde22a8436981f435e35cffa5e6aa6196d"
+dependencies = [
+ "bytes",
+ "log",
+ "object 0.40.0",
  "thiserror",
 ]
 
@@ -651,7 +690,7 @@ name = "krsi"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "aya",
+ "aya 0.14.0",
  "aya-build",
  "aya-log",
  "bincode",
@@ -677,7 +716,7 @@ dependencies = [
 name = "krsi-common"
 version = "0.1.0"
 dependencies = [
- "aya",
+ "aya 0.14.0",
  "bitflags",
  "zerocopy 0.8.63",
  "zerocopy-derive 0.8.63",
@@ -862,6 +901,18 @@ name = "object"
 version = "0.39.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2e5a6c098c7a3b6547378093f5cc30bc54fd361ce711e05293a5cc589562739b"
+dependencies = [
+ "crc32fast",
+ "hashbrown 0.17.1",
+ "indexmap",
+ "memchr",
+]
+
+[[package]]
+name = "object"
+version = "0.40.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "dd229a0361b9d0d4396176e02d65897f487eebeab7caa6d443855ee152ca0b9c"
 dependencies = [
  "crc32fast",
  "hashbrown 0.17.1",
