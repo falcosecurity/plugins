@@ -47,17 +47,27 @@ K8sMetaClient::K8sMetaClient(const std::string& node_name,
     (*sel.mutable_resourcekinds())["ReplicaSet"] = "true";
     (*sel.mutable_resourcekinds())["ReplicaController"] = "true";
 
+    // Keepalive pings detect a silently-dropped idle Watch stream; the 6m
+    // interval stays above the collector's 5m minimum to avoid a GOAWAY close.
+    grpc::ChannelArguments args;
+    args.SetInt(GRPC_ARG_KEEPALIVE_TIME_MS, 360000);
+    args.SetInt(GRPC_ARG_KEEPALIVE_TIMEOUT_MS, 20000);
+    args.SetInt(GRPC_ARG_KEEPALIVE_PERMIT_WITHOUT_CALLS, 1);
+    args.SetInt(GRPC_ARG_HTTP2_MAX_PINGS_WITHOUT_DATA, 0);
+
     if(!ca_PEM_encoding.empty())
     {
-        m_stub = metadata::Metadata::NewStub(grpc::CreateChannel(
-                ip_port, grpc::SslCredentials(grpc::SslCredentialsOptions(
-                                 {ca_PEM_encoding, "", ""}))));
+        m_stub = metadata::Metadata::NewStub(grpc::CreateCustomChannel(
+                ip_port,
+                grpc::SslCredentials(
+                        grpc::SslCredentialsOptions({ca_PEM_encoding, "", ""})),
+                args));
     }
     else
     {
         // We use an insecure channel
-        m_stub = metadata::Metadata::NewStub(grpc::CreateChannel(
-                ip_port, grpc::InsecureChannelCredentials()));
+        m_stub = metadata::Metadata::NewStub(grpc::CreateCustomChannel(
+                ip_port, grpc::InsecureChannelCredentials(), args));
     }
 
     m_stub->async()->Watch(&m_context, &sel, this);
@@ -209,9 +219,6 @@ bool K8sMetaClient::Await(uint64_t& backoff_seconds)
 
     switch(m_status_code)
     {
-    case grpc::StatusCode::OK:
-        return false;
-
     case grpc::StatusCode::UNAUTHENTICATED:
     case grpc::StatusCode::PERMISSION_DENIED:
     case grpc::StatusCode::FAILED_PRECONDITION:
@@ -227,7 +234,7 @@ bool K8sMetaClient::Await(uint64_t& backoff_seconds)
         backoff_seconds = MIN_BACKOFF_VALUE;
         break;
     }
-    // The only case in which we don't restart is when the server correctly
-    // terminates the gRPC call.
+    // Always restart once the stream ends, including on a graceful OK close
+    // (e.g. the collector restarting).
     return true;
 }
