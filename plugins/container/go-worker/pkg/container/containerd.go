@@ -9,6 +9,8 @@ import (
 	"sync"
 
 	"github.com/containerd/containerd/api/events"
+	"github.com/containerd/containerd/api/services/tasks/v1"
+	"github.com/containerd/containerd/api/types/task"
 	containerd "github.com/containerd/containerd/v2/client"
 	"github.com/containerd/containerd/v2/core/containers"
 	"github.com/containerd/containerd/v2/pkg/namespaces"
@@ -288,6 +290,38 @@ func (c *containerdEngine) listNamespace(ctx context.Context, namespace string) 
 		refs = append(refs, ContainerRef{ID: ctr.ID(), Namespace: namespace})
 	}
 	return refs, nil
+}
+
+// listLive reports, across namespaces, the containers whose task has not
+// stopped. A container without a task may not have started yet, so it is live.
+func (c *containerdEngine) listLive(ctx context.Context) (int, []string, error) {
+	ctType := typeContainerd.ToCTValue()
+	namespacesList, err := c.client.NamespaceService().List(ctx)
+	if err != nil {
+		return ctType, nil, err
+	}
+	ids := make([]string, 0)
+	for _, namespace := range namespacesList {
+		namespacedContext := namespaces.WithNamespace(ctx, namespace)
+		ctrs, err := c.client.Containers(namespacedContext)
+		if err != nil {
+			return ctType, nil, err
+		}
+		resp, err := c.client.TaskService().List(namespacedContext, &tasks.ListTasksRequest{})
+		if err != nil {
+			return ctType, nil, err
+		}
+		stopped := make(map[string]bool)
+		for _, t := range resp.Tasks {
+			stopped[t.ID] = t.Status == task.Status_STOPPED
+		}
+		for _, ctr := range ctrs {
+			if !stopped[ctr.ID()] {
+				ids = append(ids, shortContainerID(ctr.ID()))
+			}
+		}
+	}
+	return ctType, ids, nil
 }
 
 func (c *containerdEngine) List(ctx context.Context) ([]event.Event, error) {

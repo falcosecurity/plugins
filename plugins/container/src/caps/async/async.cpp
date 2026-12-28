@@ -50,6 +50,10 @@ bool my_plugin::start_async_events(
                  falcosecurity::_internal::SS_PLUGIN_LOG_SEV_DEBUG);
     free((void *)enabled_engines);
 
+    // The pre-existing containers have just been listed
+    m_next_reconcile = std::chrono::steady_clock::now() +
+                       std::chrono::seconds(m_cfg.reconcile_interval);
+
     // Merge back pre-existing containers to our cache
     for(const auto &c : s_preexisting_containers)
     {
@@ -72,6 +76,8 @@ bool my_plugin::stop_async_events() noexcept
         // Implemented by GO worker.go
         StopWorker(m_async_ctx);
         m_async_ctx = nullptr;
+        m_reconciling = false;
+        m_reconcile_candidates.clear();
 
         for(int i = 0; i < ASYNC_HANDLER_MAX; i++)
         {

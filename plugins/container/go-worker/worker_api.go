@@ -26,6 +26,9 @@ type PluginCtx struct {
 	stringBuffer ptr.StringBuffer
 	pinner       runtime.Pinner
 	fetchCh      chan string
+	ctx          context.Context
+	engines      []container.Engine
+	liveCh       chan string // result of the reconcile in flight
 }
 
 //export StartWorker
@@ -67,6 +70,9 @@ func StartWorker(cb C.async_cb, initCfg *C.cchar_t, enabledSocks **C.cchar_t) un
 	containerEngines, enabledEngines, deferred := bootstrapEngines(ctx, generators, goCb)
 
 	pluginCtx.fetchCh = make(chan string, fetchChSize)
+	pluginCtx.ctx = ctx
+	pluginCtx.engines = containerEngines
+	pluginCtx.liveCh = make(chan string, 1)
 
 	// Always append the dummy engine that is required to
 	// be able to fetch container infos on the fly given other enabled engines.
@@ -101,6 +107,34 @@ func StopWorker(pCtx unsafe.Pointer) {
 
 	pluginCtx.pinner.Unpin()
 	h.Delete()
+}
+
+// StartReconcile lists the live containers of the engines in the background,
+// for ReconcileResult to return. The caller keeps one request in flight.
+//
+//export StartReconcile
+func StartReconcile(pCtx unsafe.Pointer) {
+	pluginCtx := (*cgo.Handle)(pCtx).Value().(*PluginCtx)
+	pluginCtx.wg.Add(1)
+	go func() {
+		defer pluginCtx.wg.Done()
+		bytes, _ := json.Marshal(container.LiveContainers(pluginCtx.ctx, pluginCtx.engines))
+		pluginCtx.liveCh <- string(bytes)
+	}()
+}
+
+// ReconcileResult returns, without blocking, nil while the listing runs, then
+// its result once. The caller frees it.
+//
+//export ReconcileResult
+func ReconcileResult(pCtx unsafe.Pointer) *C.char {
+	pluginCtx := (*cgo.Handle)(pCtx).Value().(*PluginCtx)
+	select {
+	case result := <-pluginCtx.liveCh:
+		return C.CString(result)
+	default:
+		return nil
+	}
 }
 
 //export AskForContainerInfo

@@ -468,6 +468,30 @@ func (c *criEngine) List(ctx context.Context) ([]event.Event, error) {
 	return evts, nil
 }
 
+// listLive reports the containers that have not exited, plus every pod sandbox
+// still listed: CRI returns them apart, and reports a sandbox in an unknown
+// state as not ready, so only a removed sandbox is known to be gone.
+func (c *criEngine) listLive(ctx context.Context) (int, []string, error) {
+	ctrs, err := c.client.ListContainers(ctx, nil)
+	if err != nil {
+		return c.runtime, nil, err
+	}
+	sandboxes, err := c.client.ListPodSandbox(ctx, nil)
+	if err != nil {
+		return c.runtime, nil, err
+	}
+	ids := make([]string, 0, len(ctrs)+len(sandboxes))
+	for _, ctr := range ctrs {
+		if ctr.State != v1.ContainerState_CONTAINER_EXITED {
+			ids = append(ids, shortContainerID(ctr.Id))
+		}
+	}
+	for _, sandbox := range sandboxes {
+		ids = append(ids, shortContainerID(sandbox.Id))
+	}
+	return c.runtime, ids, nil
+}
+
 // resubscribeWait returns how long to wait before the next subscription
 // attempt. A subscription that outlived the ceiling was healthy, so the wait
 // starts over from the minimum instead of inheriting a backoff grown by

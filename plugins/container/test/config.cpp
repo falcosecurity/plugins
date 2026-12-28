@@ -58,6 +58,7 @@ TEST(plugin_config, from_json)
     EXPECT_EQ(cfg.label_max_len, 120);
     EXPECT_EQ(cfg.hooks, HOOK_START);
     EXPECT_EQ(cfg.engine_timeout, 5);
+    EXPECT_EQ(cfg.reconcile_interval, DEFAULT_RECONCILE_INTERVAL);
 }
 
 TEST(plugin_config, from_json_missing_engines)

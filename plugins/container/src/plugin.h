@@ -104,6 +104,11 @@ class my_plugin
     //////////////////////////
     // Helpers
     //////////////////////////
+#ifdef _HAS_ASYNC
+    void
+    send_container_removed(const std::shared_ptr<const container_info>& cinfo);
+    void reconcile_containers();
+#endif
     void on_new_process(const falcosecurity::table_entry& thread_entry,
                         const falcosecurity::table_reader& tr,
                         const falcosecurity::table_writer& tw);
@@ -129,6 +134,16 @@ class my_plugin
     // API. Avoids asking again while a request may be in flight, and lets a
     // container be asked again once the go-worker has given up on it.
     asked_containers m_asked_containers;
+    // Containers whose "container_removed" event has been sent but not parsed
+    // yet, so that procexit and reconciliation do not both send it. It expires
+    // like a request, in case the event is lost.
+    asked_containers m_removing;
+    // The containers cached when the reconcile in flight was started, the only
+    // ones it can evict.
+    std::unordered_map<std::string, std::shared_ptr<const container_info>>
+            m_reconcile_candidates;
+    bool m_reconciling = false;
+    std::chrono::steady_clock::time_point m_next_reconcile;
 
     std::vector<falcosecurity::metric> m_metrics;
 

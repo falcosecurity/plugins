@@ -138,6 +138,7 @@ plugins:
       with_size: false # (optional, default: false; whether to enable container size inspection, which is inherently slow)
       hooks: ['create', 'start'] # (optional, default: 'create'. Some fields might not be available in create hook, but we are guaranteed that it gets triggered before first process gets started)
       engine_timeout: 10 # (optional, default: 10; seconds to wait for a container engine to answer, at startup and for single-container lookups, 0 disables the timeout)
+      reconcile_interval: 60 # (optional, default: 60; seconds between two checks of the cached containers against the container engines, 0 disables them)
       engines:
         docker:
           enabled: true
@@ -166,6 +167,8 @@ At startup, the plugin connects to each enabled engine socket and lists the pre-
 For containerd, this also includes namespaces whose container listing was interrupted or had not started. Their listing is retried in the background until it succeeds, without requiring a new process event. Each attempt uses `engine_timeout` and stops when capture stops. Setting `engine_timeout` to `0` disables the timeout: startup and background namespace listings then wait indefinitely unless cancelled.
 
 The same timeout bounds every single-container lookup after startup too: the lookups asked for by events, their retries, and the deferred startup lookups each wait at most `engine_timeout` seconds for an engine to answer. A lookup that expires is treated as failed: no partial metadata is published, and the container is retried (keeping its deferred identity, if it had one) instead of being considered resolved with incomplete data. With the timeout disabled, a single lookup again waits indefinitely unless cancelled.
+
+A container is normally removed from the plugin cache, with a `container_removed` event, when its init process (PID 1 in its PID namespace) exits. That does not happen for containers without their own PID namespace (`hostPID`, `shareProcessNamespace`). Every `reconcile_interval` seconds (default: 60, `0` disables it) the plugin therefore lists the IDs and states of the containers of each docker, podman, containerd and CRI engine, and removes the cached containers that have exited or are gone. CRI pod sandboxes are removed only once they are gone. Nothing is removed for an engine type whose listing failed, and a single check removes at most 2000 containers. The check is driven by process events, and each listing is bounded by `engine_timeout`.
 
 N.B. With podman the timeout can be exceeded by up to about 0.6 seconds, since the podman client retries a failed request three times with fixed pauses in between.
 

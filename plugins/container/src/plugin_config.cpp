@@ -45,6 +45,12 @@ void from_json(const nlohmann::json& j, PluginConfig& cfg)
     {
         cfg.engine_timeout = DEFAULT_ENGINE_TIMEOUT;
     }
+    cfg.reconcile_interval =
+            j.value("reconcile_interval", DEFAULT_RECONCILE_INTERVAL);
+    if(cfg.reconcile_interval < 0)
+    {
+        cfg.reconcile_interval = DEFAULT_RECONCILE_INTERVAL;
+    }
     cfg.log_level = j.value("log_level", std::string{"warn"});
 
     std::vector<std::string> hooks =

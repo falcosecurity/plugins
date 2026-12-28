@@ -369,6 +369,10 @@ void my_plugin::on_new_process(const falcosecurity::table_entry& thread_entry,
     // Write thread category field
     if(!container_id.empty())
     {
+        // A process started in it: not to be evicted by the reconcile in
+        // flight, whose listing may predate a restart.
+        m_reconcile_candidates.erase(container_id);
+
         auto it = m_containers.find(container_id);
         if(it != m_containers.end())
         {
