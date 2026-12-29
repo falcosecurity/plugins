@@ -136,6 +136,9 @@ func (k *Plugin) OpenReader(r io.ReadCloser) (source.Instance, error) {
 // OpenFileWatch opens a source.Instance that continuously watches a file for
 // new K8S Audit Events using fsnotify. It watches the parent directory (as
 // recommended by fsnotify) to handle atomic file replacements and log rotation.
+// Only newline-terminated lines are parsed: a partial line waits for its newline
+// and is discarded on rotation, on close, or when the file is found smaller than
+// what was read. Lines exceeding MaxEventSize are logged once and skipped.
 func (k *Plugin) OpenFileWatch(path string) (source.Instance, error) {
 	absPath, err := filepath.Abs(path)
 	if err != nil {
@@ -157,7 +160,7 @@ func (k *Plugin) OpenFileWatch(path string) (source.Instance, error) {
 
 		var parser fastjson.Parser
 		var file *os.File
-		var offset int64
+		var tail *lineTail
 
 		openFile := func(seekEnd bool) bool {
 			if file != nil {
@@ -169,11 +172,11 @@ func (k *Plugin) OpenFileWatch(path string) (source.Instance, error) {
 				return false
 			}
 			file = f
+			var start int64
 			if seekEnd {
-				offset, _ = file.Seek(0, io.SeekEnd)
-			} else {
-				offset = 0
+				start, _ = file.Seek(0, io.SeekEnd)
 			}
+			tail = newLineTail(file, start, int(k.Config.MaxEventSize), k.logger)
 			return true
 		}
 
@@ -181,25 +184,9 @@ func (k *Plugin) OpenFileWatch(path string) (source.Instance, error) {
 			if file == nil {
 				return
 			}
-			// Detect file truncation (e.g. logrotate copytruncate)
-			if info, err := file.Stat(); err == nil && info.Size() < offset {
-				offset = 0
-			}
-			file.Seek(offset, io.SeekStart)
-			scanner := bufio.NewScanner(file)
-			scanner.Buffer(nil, int(k.Config.MaxEventSize))
-			for scanner.Scan() {
-				line := scanner.Bytes()
-				if len(line) > 0 {
-					k.parseAuditEventsAndPush(&parser, line, evtC)
-				}
-			}
-			if err := scanner.Err(); err != nil {
-				k.logger.Println(err.Error())
-			}
-			if pos, err := file.Seek(0, io.SeekCurrent); err == nil {
-				offset = pos
-			}
+			tail.readLines(func(line []byte) {
+				k.parseAuditEventsAndPush(&parser, line, evtC)
+			})
 		}
 
 		openFile(true)
