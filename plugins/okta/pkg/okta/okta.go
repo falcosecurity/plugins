@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -57,7 +58,7 @@ type LogEvent struct {
 		GeographicalContext struct {
 			Geolocation struct {
 				Lat float64 `json:"lat,omitempty"`
-				Lon float64 `json:"lonDe,omitempty"`
+				Lon float64 `json:"lon,omitempty"`
 			} `json:"geolocation,omitempty"`
 			City       string `json:"city,omitempty"`
 			State      string `json:"state,omitempty"`
@@ -103,11 +104,11 @@ type LogEvent struct {
 		CredentialProvider     string `json:"credentialProvider,omitempty"`
 	} `json:"authenticationContext,omitempty"`
 	SecurityContext struct {
-		AsNumber int    `json:"asNumber,omitempty"`
+		AsNumber uint64 `json:"asNumber,omitempty"`
 		AsOrg    string `json:"asOrg,omitempty"`
 		ISP      string `json:"isp,omitempty"`
 		Domain   string `json:"domain,omitempty"`
-		IsProxy  string `json:"isProxy,omitempty"`
+		IsProxy  *bool  `json:"isProxy,omitempty"`
 	} `json:"securityContext,omitempty"`
 }
 
@@ -358,7 +359,7 @@ func (oktaPlugin *Plugin) Extract(req sdk.ExtractRequest, evt sdk.EventReader) e
 	case "okta.principal.name":
 		req.SetValue(data.DebugContext.DebugData.OriginalPrincipal.DisplayName)
 	case "okta.authentication.step":
-		req.SetValue(data.AuthenticationContext.AuthenticationStep)
+		req.SetValue(strconv.Itoa(data.AuthenticationContext.AuthenticationStep))
 	case "okta.authentication.sessionid":
 		req.SetValue(data.AuthenticationContext.ExternalSessionID)
 	case "okta.authentication.provider":
@@ -374,7 +375,9 @@ func (oktaPlugin *Plugin) Extract(req sdk.ExtractRequest, evt sdk.EventReader) e
 	case "okta.security.domain":
 		req.SetValue(data.SecurityContext.Domain)
 	case "okta.security.isproxy":
-		req.SetValue(data.SecurityContext.IsProxy)
+		if data.SecurityContext.IsProxy != nil {
+			req.SetValue(strconv.FormatBool(*data.SecurityContext.IsProxy))
+		}
 	case "okta.targets.displayName":
 		if len(data.Target) > 0 {
 			if !req.ArgPresent() {
