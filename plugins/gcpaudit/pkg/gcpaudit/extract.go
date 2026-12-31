@@ -82,25 +82,22 @@ func (p *Plugin) Extract(req sdk.ExtractRequest, evt sdk.EventReader) error {
 		fsval = p.jdata.Get("protoPayload", "requestMetadata", "callerSuppliedUserAgent")
 
 	case "gcp.authorizationInfo":
-		fsval = p.jdata.Get("protoPayload", "authorizationInfo")
+		// authorizationInfo is a JSON array, so it cannot go through the
+		// generic string tail below; see setJSONValue.
+		setJSONValue(req, p.jdata.Get("protoPayload", "authorizationInfo"))
+		return nil
 
 	case "gcp.serviceName":
 		fsval = p.jdata.Get("protoPayload", "serviceName")
 
 	case "gcp.request":
-		fsval = p.jdata.Get("protoPayload", "request")
+		// request is a JSON object, serialized the same way as
+		// authorizationInfo.
+		setJSONValue(req, p.jdata.Get("protoPayload", "request"))
+		return nil
 
 	case "gcp.policyDelta":
-		fsval = policyDelta(p.jdata)
-		if fsval != nil {
-			bindingDeltas := fsval.MarshalTo(nil)
-			if len(bindingDeltas) > 0 {
-				req.SetValue(string(bindingDeltas))
-				if req.WantOffset() {
-					req.SetValueOffset(sdk.PluginEventPayloadOffset+uint32(fsval.Offset()), uint32(fsval.Len()))
-				}
-			}
-		}
+		setJSONValue(req, policyDelta(p.jdata))
 		return nil
 
 	case "gcp.methodName":
@@ -173,16 +170,7 @@ func (p *Plugin) Extract(req sdk.ExtractRequest, evt sdk.EventReader) error {
 		fsval = p.jdata.Get("resource", "type")
 
 	case "gcp.resourceLabels":
-		fsval = p.jdata.Get("resource", "labels")
-		if fsval != nil {
-			resourceLabels := fsval.MarshalTo(nil)
-			if len(resourceLabels) > 0 {
-				req.SetValue(string(resourceLabels))
-				if req.WantOffset() {
-					req.SetValueOffset(sdk.PluginEventPayloadOffset+uint32(fsval.Offset()), uint32(fsval.Len()))
-				}
-			}
-		}
+		setJSONValue(req, p.jdata.Get("resource", "labels"))
 		return nil
 	case "gcp.storage.bucket":
 		fsval = p.jdata.Get("resource", "labels", "bucket_name")
@@ -204,6 +192,26 @@ func (p *Plugin) Extract(req sdk.ExtractRequest, evt sdk.EventReader) error {
 	}
 
 	return nil
+}
+
+// setJSONValue serializes a JSON object or array value and sets it on req.
+// These fields cannot use the generic string tail of Extract: fastjson's
+// GetStringBytes returns nil for anything that is not a JSON string, so an
+// object or array would be reported as an empty field. A nil value (the field
+// is absent) or one that marshals to nothing leaves the field unset, which the
+// framework reports as empty.
+func setJSONValue(req sdk.ExtractRequest, fsval *fastjson.Value) {
+	if fsval == nil {
+		return
+	}
+	buf := fsval.MarshalTo(nil)
+	if len(buf) == 0 {
+		return
+	}
+	req.SetValue(string(buf))
+	if req.WantOffset() {
+		req.SetValueOffset(sdk.PluginEventPayloadOffset+uint32(fsval.Offset()), uint32(fsval.Len()))
+	}
 }
 
 // policyDeltaPaths lists, in priority order, the locations that can carry the
