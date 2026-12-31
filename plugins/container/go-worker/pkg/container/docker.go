@@ -246,6 +246,21 @@ func (dc *dockerEngine) Sock() string {
 	return dc.socket
 }
 
+func (dc *dockerEngine) listLive(ctx context.Context) (int, []string, error) {
+	ctType := typeDocker.ToCTValue()
+	containers, err := dc.ContainerList(ctx, container.ListOptions{All: true})
+	if err != nil {
+		return ctType, nil, err
+	}
+	ids := make([]string, 0, len(containers))
+	for _, ctr := range containers {
+		if ctr.State != "exited" && ctr.State != "dead" {
+			ids = append(ids, shortContainerID(ctr.ID))
+		}
+	}
+	return ctType, ids, nil
+}
+
 func (dc *dockerEngine) List(ctx context.Context) ([]event.Event, error) {
 	containers, err := dc.ContainerList(ctx, container.ListOptions{All: true})
 	if err != nil {

@@ -16,6 +16,7 @@ add_executable(test src/extract.cpp
     lru.cpp
     matchers.cpp
     mounts.cpp
+    reconcile.cpp
 )
 
 target_include_directories(test PRIVATE

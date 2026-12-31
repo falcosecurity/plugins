@@ -175,6 +175,46 @@ type copier interface {
 	copy(ctx context.Context) (Engine, error)
 }
 
+// liveLister is implemented by the engines the cache can be reconciled with.
+type liveLister interface {
+	// listLive returns the CT_ type the engine reports containers as, and the
+	// short IDs of those not known to have exited. It asks the runtime for IDs
+	// and states only, and fails rather than returning a partial list.
+	listLive(ctx context.Context) (int, []string, error)
+}
+
+// LiveContainers returns the live containers of the engines, grouped by CT_
+// type since that is all a cached container tells about its origin. A type
+// served by an engine that failed to list is left out: its containers must be
+// kept.
+func LiveContainers(ctx context.Context, engines []Engine) map[int][]string {
+	live := make(map[int][]string)
+	var failed []int
+	for _, engine := range engines {
+		lister, ok := engine.(liveLister)
+		if !ok {
+			continue
+		}
+		listCtx, cancel := WithEngineTimeout(ctx)
+		ctType, ids, err := lister.listLive(listCtx)
+		cancel()
+		if err != nil {
+			slog.Default().LogAttrs(ctx, slog.LevelDebug, "cannot list containers to reconcile, keeping the cached ones",
+				slog.String("engine", engine.Name()), slog.String("socket", engine.Sock()), slog.Any("err", err))
+			failed = append(failed, ctType)
+			continue
+		}
+		if live[ctType] == nil {
+			live[ctType] = []string{}
+		}
+		live[ctType] = append(live[ctType], ids...)
+	}
+	for _, ctType := range failed {
+		delete(live, ctType)
+	}
+	return live
+}
+
 type Engine interface {
 	Name() string
 	Sock() string

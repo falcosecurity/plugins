@@ -2,6 +2,7 @@
 #include "container_info_json.h"
 #ifdef _HAS_ASYNC
 #include "caps/async/async.tpp"
+#include "reconcile.h"
 #endif
 
 //////////////////////////
@@ -97,6 +98,7 @@ bool my_plugin::parse_async_event(const falcosecurity::parse_event_input& in)
         // "container" added event.
         m_last_container = {evt.get_num(), cinfo};
         m_asked_containers.erase(cinfo->m_id);
+        m_removing.erase(cinfo->m_id);
     }
     else
     {
@@ -107,6 +109,7 @@ bool my_plugin::parse_async_event(const falcosecurity::parse_event_input& in)
         m_last_container = {evt.get_num(), cinfo};
         m_containers.erase(cinfo->m_id);
         m_asked_containers.erase(cinfo->m_id);
+        m_removing.erase(cinfo->m_id);
     }
 
     // Update n_containers metric
@@ -235,10 +238,7 @@ bool my_plugin::parse_exit_process_event(
                     {
                         return true;
                     }
-                    auto info = it->second;
-                    nlohmann::json j(info);
-                    generate_async_event<ASYNC_HANDLER_DEFAULT>(
-                            j.dump().c_str(), false, false);
+                    send_container_removed(it->second);
                 }
 #endif
             }
@@ -256,6 +256,77 @@ bool my_plugin::parse_exit_process_event(
         return false;
     }
 }
+
+#ifdef _HAS_ASYNC
+void my_plugin::send_container_removed(
+        const std::shared_ptr<const container_info>& cinfo)
+{
+    if(m_removing.pending(cinfo->m_id))
+    {
+        return;
+    }
+    nlohmann::json j(cinfo);
+    generate_async_event<ASYNC_HANDLER_DEFAULT>(j.dump().c_str(), false, false);
+    m_removing.add(cinfo->m_id);
+}
+
+// Evicts the containers that exited or were removed without their exit being
+// detected by parse_exit_process_event(). Called on every parsed event: the
+// runtimes are listed in the background and m_containers is only touched here,
+// on the parsing thread.
+void my_plugin::reconcile_containers()
+{
+    if(m_async_ctx == nullptr || m_cfg.reconcile_interval == 0)
+    {
+        return;
+    }
+
+    if(!m_reconciling)
+    {
+        auto now = std::chrono::steady_clock::now();
+        if(now < m_next_reconcile)
+        {
+            return;
+        }
+        m_next_reconcile = now + std::chrono::seconds(m_cfg.reconcile_interval);
+        m_reconcile_candidates = m_containers;
+        m_reconcile_candidates.erase(""); // the host
+        // Implemented by GO worker.go
+        StartReconcile(m_async_ctx);
+        m_reconciling = true;
+        return;
+    }
+
+    char* result = ReconcileResult(m_async_ctx);
+    if(result == nullptr)
+    {
+        return;
+    }
+    auto live = nlohmann::json::parse(result).get<live_containers>();
+    free(result);
+    m_reconciling = false;
+
+    size_t evicted = 0;
+    for(const auto& [id, cinfo] : m_reconcile_candidates)
+    {
+        // Skip the containers removed or updated meanwhile
+        auto it = m_containers.find(id);
+        if(it != m_containers.end() && it->second == cinfo &&
+           container_gone(live, cinfo->m_type, id))
+        {
+            m_logger.log(
+                    fmt::format("Removing container from reconcile: {}", id),
+                    falcosecurity::_internal::SS_PLUGIN_LOG_SEV_TRACE);
+            send_container_removed(cinfo);
+            if(++evicted == RECONCILE_MAX_EVICTIONS)
+            {
+                break;
+            }
+        }
+    }
+    m_reconcile_candidates.clear();
+}
+#endif
 
 bool my_plugin::parse_new_process_event(
         const falcosecurity::parse_event_input& in)
@@ -299,6 +370,10 @@ bool my_plugin::parse_event(const falcosecurity::parse_event_input& in)
 {
     // NOTE: today in the libs framework, parsing errors are not logged
     auto& evt = in.get_event_reader();
+
+#ifdef _HAS_ASYNC
+    reconcile_containers();
+#endif
 
     switch(evt.get_type())
     {

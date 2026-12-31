@@ -8,6 +8,9 @@
 // Seconds a container engine gets to answer while the plugin connects to it
 // and lists the pre-existing containers at startup. 0 disables the timeout.
 #define DEFAULT_ENGINE_TIMEOUT 10
+// Seconds between two checks of the cached containers against the container
+// engines. 0 disables them.
+#define DEFAULT_RECONCILE_INTERVAL 60
 
 #define HOOK_CREATE 1
 #define HOOK_START 2
@@ -65,6 +68,7 @@ struct PluginConfig
     bool with_size;
     uint8_t hooks;
     int engine_timeout;
+    int reconcile_interval;
     std::string host_root;
     std::string log_level;
     Engines engines;
@@ -75,6 +79,7 @@ struct PluginConfig
         with_size = false;
         hooks = HOOK_CREATE;
         engine_timeout = DEFAULT_ENGINE_TIMEOUT;
+        reconcile_interval = DEFAULT_RECONCILE_INTERVAL;
         log_level = "info";
         if(const char* hroot = std::getenv("HOST_ROOT"))
         {

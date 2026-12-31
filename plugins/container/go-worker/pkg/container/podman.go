@@ -218,6 +218,24 @@ func (pc *podmanEngine) Sock() string {
 	return pc.socket
 }
 
+func (pc *podmanEngine) listLive(ctx context.Context) (int, []string, error) {
+	ctType := typePodman.ToCTValue()
+	ctx, cancel := pc.requestCtx(ctx)
+	defer cancel()
+	all := true
+	cList, err := containers.List(ctx, &containers.ListOptions{All: &all})
+	if err != nil {
+		return ctType, nil, err
+	}
+	ids := make([]string, 0, len(cList))
+	for _, c := range cList {
+		if c.State != "exited" && c.State != "stopped" && c.State != "dead" {
+			ids = append(ids, shortContainerID(c.ID))
+		}
+	}
+	return ctType, ids, nil
+}
+
 func (pc *podmanEngine) List(ctx context.Context) ([]event.Event, error) {
 	ctx, cancel := pc.requestCtx(ctx)
 	defer cancel()

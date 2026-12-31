@@ -23,6 +23,7 @@ type criRuntime interface {
 	ListContainers(ctx context.Context, filter *v1.ContainerFilter) ([]*v1.Container, error)
 	ContainerStatus(ctx context.Context, containerID string, verbose bool) (*v1.ContainerStatusResponse, error)
 	PodSandboxStatus(ctx context.Context, podSandboxID string, verbose bool) (*v1.PodSandboxStatusResponse, error)
+	ListPodSandbox(ctx context.Context, filter *v1.PodSandboxFilter) ([]*v1.PodSandbox, error)
 	ContainerStats(ctx context.Context, containerID string) (*v1.ContainerStats, error)
 	GetContainerEvents(ctx context.Context, ch chan *v1.ContainerEventResponse, cb func(v1.RuntimeService_GetContainerEventsClient)) error
 	Close() error
@@ -149,6 +150,16 @@ func (c *criClient) PodSandboxStatus(ctx context.Context, podSandboxID string, v
 		}
 	}
 	return resp, nil
+}
+
+func (c *criClient) ListPodSandbox(ctx context.Context, filter *v1.PodSandboxFilter) ([]*v1.PodSandbox, error) {
+	ctx, cancel := context.WithTimeout(ctx, criCallTimeout)
+	defer cancel()
+	resp, err := c.rt.ListPodSandbox(ctx, &v1.ListPodSandboxRequest{Filter: filter})
+	if err != nil {
+		return nil, err
+	}
+	return resp.Items, nil
 }
 
 func (c *criClient) ContainerStats(ctx context.Context, containerID string) (*v1.ContainerStats, error) {

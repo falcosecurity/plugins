@@ -47,6 +47,12 @@ const char plugin_schema_string[] = LONG_STRING_CONST(
       "title": "Container engine timeout",
       "description": "Seconds to wait for a container engine to answer while connecting to it and listing the pre-existing containers at startup, and when looking up a single container afterwards (live requests, retries and background lookups). An engine that does not answer in time is skipped, so that an unresponsive runtime socket cannot block Falco's startup nor its container enrichment. 0 disables the timeout. Defaults to 10."
     },
+    "reconcile_interval": {
+      "type": "integer",
+      "minimum": 0,
+      "title": "Cache reconciliation interval",
+      "description": "Seconds between two checks of the cached containers against the container engines, to evict the exited or removed ones whose exit was not detected (eg: hostPID or shareProcessNamespace). 0 disables them. Defaults to 60."
+    },
     "engines": {
       "$ref": "#/definitions/Engines",
       "title": "The plugin per-engine configuration",
