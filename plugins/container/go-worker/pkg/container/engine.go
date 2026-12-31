@@ -74,27 +74,37 @@ func Generators() ([]EngineGenerator, error) {
 		if !ok || !eCfg.Enabled {
 			continue
 		}
-		// For each specified socket, return a closure to generate its engine
+		// For each specified socket, return a closure to generate its engine.
+		// Missing sockets are still returned so startup/reload during a clean
+		// runtime shutdown (which unlinks the socket) can recover on retry;
+		// os.Stat runs before dialing so absent sockets incur no dial cost.
 		for _, socket := range eCfg.Sockets {
 			// Properly account for HOST_ROOT env variable
 			socket = filepath.Join(config.GetHostRoot(), socket)
-			// Even if `stat` returns an err that is not NotExist,
-			// try to generate an engine for the socket.
-			if _, statErr := os.Stat(socket); !os.IsNotExist(statErr) {
-				generators = append(generators, func(ctx context.Context) (Engine, error) {
-					logger := slog.With("engine", engineName)
-					engine, err := engineGen(ctx, logger, socket)
-					if err != nil {
-						msg := "container engine unavailable, skipping it"
-						if errors.Is(err, ErrEngineUnsupported) {
-							msg = "container engine API not served on this socket, skipping it"
-						}
-						logger.LogAttrs(ctx, slog.LevelWarn, msg,
-							slog.String("socket", socket), slog.Any("err", err))
+			var warned bool
+			generators = append(generators, func(ctx context.Context) (Engine, error) {
+				logger := slog.With("engine", engineName)
+				if _, statErr := os.Stat(socket); os.IsNotExist(statErr) {
+					logger.LogAttrs(ctx, slog.LevelDebug, "container engine socket not present yet",
+						slog.String("socket", socket))
+					return nil, statErr
+				}
+				engine, err := engineGen(ctx, logger, socket)
+				switch {
+				case errors.Is(err, ErrEngineUnsupported):
+					logger.LogAttrs(ctx, slog.LevelWarn, "container engine API not served on this socket, skipping it",
+						slog.String("socket", socket), slog.Any("err", err))
+				case err != nil:
+					level := slog.LevelWarn
+					if warned {
+						level = slog.LevelDebug
 					}
-					return engine, err
-				})
-			}
+					warned = true
+					logger.LogAttrs(ctx, level, "container engine unavailable, will retry in background",
+						slog.String("socket", socket), slog.Any("err", err))
+				}
+				return engine, err
+			})
 		}
 	}
 	return generators, nil
