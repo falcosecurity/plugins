@@ -58,7 +58,7 @@ func (p *Plugin) Fields() []sdk.FieldEntry {
 }
 
 func getMatchField(jdata *fastjson.Value, matchField string, fType string) (bool, string) {
-	res := ""
+	var res []string
 
 	flist := jdata.GetArray("files")
 	if flist == nil {
@@ -69,21 +69,16 @@ func getMatchField(jdata *fastjson.Value, matchField string, fType string) (bool
 		mlist := file.GetArray("matches")
 		for _, cinfo := range mlist {
 			if fType == "string" {
-				res += string(cinfo.Get(matchField).GetStringBytes())
+				res = append(res, string(cinfo.Get(matchField).GetStringBytes()))
 			} else if fType == "uint64" {
-				res += fmt.Sprintf("%v", cinfo.GetUint64(matchField))
+				res = append(res, fmt.Sprintf("%v", cinfo.GetUint64(matchField)))
 			} else if fType == "file" {
-				res += string(file.Get("name").GetStringBytes())
+				res = append(res, string(file.Get("name").GetStringBytes()))
 			}
-
-			res += ","
-		}
-		if len(res) != 0 && res[len(res)-1] == ',' {
-			res = res[0 : len(res)-1]
 		}
 	}
 
-	return true, res
+	return true, strings.Join(res, ",")
 }
 
 func getMinerTypes(jdata *fastjson.Value) (bool, string) {
@@ -111,22 +106,13 @@ func getMinerTypes(jdata *fastjson.Value) (bool, string) {
 }
 
 func getFilesFromCommits(jdata *fastjson.Value, commitSubKey string) string {
-	res := ""
-	clist := jdata.GetArray("commits")
-	if clist == nil {
-		return res
-	}
-	for _, commit := range clist {
-		mlist := commit.GetArray(commitSubKey)
-		for _, fname := range mlist {
-			res += string(fname.GetStringBytes())
-			res += ","
-		}
-		if len(res) != 0 && res[len(res)-1] == ',' {
-			res = res[0 : len(res)-1]
+	var res []string
+	for _, commit := range jdata.GetArray("commits") {
+		for _, fname := range commit.GetArray(commitSubKey) {
+			res = append(res, string(fname.GetStringBytes()))
 		}
 	}
-	return res
+	return strings.Join(res, ",")
 }
 
 func getfieldStr(jdata *fastjson.Value, field string) (bool, string) {
@@ -201,20 +187,18 @@ func getfieldStr(jdata *fastjson.Value, field string) (bool, string) {
 			break
 		}
 
+		var links []string
 		for _, file := range flist {
 			mlist := file.GetArray("matches")
 			for _, cinfo := range mlist {
-				res += fmt.Sprintf("%v/blob/%v/%v/#L%v",
+				links = append(links, fmt.Sprintf("%v/blob/%v/%v/#L%v",
 					repo,
 					string(jdata.Get("head_commit", "id").GetStringBytes()),
 					string(file.Get("name").GetStringBytes()),
-					cinfo.GetUint64("line"))
-				res += ","
-			}
-			if len(res) != 0 && res[len(res)-1] == ',' {
-				res = res[0 : len(res)-1]
+					cinfo.GetUint64("line")))
 			}
 		}
+		res = strings.Join(links, ",")
 	case "github.workflow.has_miners":
 		wi := jdata.GetArray("workflow_miner_detections", "matches")
 		if wi == nil {

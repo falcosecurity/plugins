@@ -387,7 +387,7 @@ func (p *Plugin) String(evt sdk.EventReader) (string, error) {
 
 	p.jdata, err = p.jparser.ParseBytes(data)
 	if err != nil {
-		return "", fmt.Errorf("<invalid JSON: %s>" + err.Error())
+		return "", fmt.Errorf("<invalid JSON: %w>", err)
 	}
 
 	line = "github "
