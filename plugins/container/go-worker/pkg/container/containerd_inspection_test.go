@@ -12,6 +12,7 @@ import (
 	containersapi "github.com/containerd/containerd/api/services/containers/v1"
 	namespacesapi "github.com/containerd/containerd/api/services/namespaces/v1"
 	"github.com/containerd/containerd/v2/pkg/namespaces"
+	"github.com/falcosecurity/plugins/plugins/container/go-worker/pkg/event"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -145,5 +146,101 @@ func TestContainerdListInspectionRPCError(t *testing.T) {
 				})
 			}
 		}
+	}
+}
+
+func TestContainerdCtrToInfoNilSpecFields(t *testing.T) {
+	tests := []struct {
+		name       string
+		specJSON   string
+		wantUser   string
+		wantEnv    []string
+		wantMounts []event.Mount
+	}{
+		{
+			name:     "nil_linux_with_mounts",
+			specJSON: `{"process":{"user":{"uid":1000},"env":["FOO=bar"]},"mounts":[{"source":"/src","destination":"/dst","options":["ro","mode=0755"]}]}`,
+			wantUser: "1000",
+			wantEnv:  []string{"FOO=bar"},
+			wantMounts: []event.Mount{
+				{
+					Source:      "/src",
+					Destination: "/dst",
+					Mode:        "0755",
+					RW:          false,
+					Propagation: "",
+				},
+			},
+		},
+		{
+			name:     "nil_process",
+			specJSON: `{"linux":{"rootfsPropagation":"rprivate"},"mounts":[{"source":"/src","destination":"/dst"}]}`,
+			wantUser: "",
+			wantEnv:  nil,
+			wantMounts: []event.Mount{
+				{
+					Source:      "/src",
+					Destination: "/dst",
+					Mode:        "",
+					RW:          true,
+					Propagation: "rprivate",
+				},
+			},
+		},
+		{
+			name:     "nil_linux_and_nil_process",
+			specJSON: `{"mounts":[{"source":"/src","destination":"/dst"}]}`,
+			wantUser: "",
+			wantEnv:  nil,
+			wantMounts: []event.Mount{
+				{
+					Source:      "/src",
+					Destination: "/dst",
+					Mode:        "",
+					RW:          true,
+					Propagation: "",
+				},
+			},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			ctrID := strings.Repeat("a", 64)
+			service := &deferredContainerService{
+				containers: map[string]*containersapi.Container{
+					"alpha": {
+						ID:    ctrID,
+						Image: "alpine:latest",
+						Spec: &anypb.Any{
+							TypeUrl: "types.containerd.io/opencontainers/runtime-spec/1/Spec",
+							Value:   []byte(tc.specJSON),
+						},
+					},
+				},
+			}
+			socket := filepath.Join(t.TempDir(), "runtime.sock")
+			listener, err := net.Listen("unix", socket)
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = listener.Close() })
+
+			server := grpc.NewServer()
+			namespacesapi.RegisterNamespacesServer(server, &deferredNamespaces{})
+			containersapi.RegisterContainersServer(server, service)
+			go func() { _ = server.Serve(listener) }()
+			t.Cleanup(server.Stop)
+
+			engine, err := newContainerdEngine(context.Background(), slog.Default(), socket)
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = engine.(*containerdEngine).client.Close() })
+
+			evt, err := engine.(*containerdEngine).getInNamespace(context.Background(), "alpha", ctrID)
+			require.NoError(t, err)
+			require.NotNil(t, evt)
+			require.Equal(t, tc.wantUser, evt.User)
+			require.Equal(t, tc.wantEnv, evt.Env)
+			require.Equal(t, tc.wantMounts, evt.Mounts)
+			require.False(t, evt.Privileged)
+		})
 	}
 }

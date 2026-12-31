@@ -55,6 +55,8 @@ func (c *containerdEngine) ctrToInfo(namespacedContext context.Context, containe
 			Process: &specs.Process{},
 			Mounts:  nil,
 		}
+	} else if spec == nil {
+		spec = &oci.Spec{}
 	}
 
 	// Cpu related
@@ -92,6 +94,10 @@ func (c *containerdEngine) ctrToInfo(namespacedContext context.Context, containe
 	}
 
 	// Mounts related
+	rootfsPropagation := ""
+	if spec.Linux != nil {
+		rootfsPropagation = spec.Linux.RootfsPropagation
+	}
 	mounts := make([]event.Mount, 0)
 	for _, m := range spec.Mounts {
 		readOnly := false
@@ -109,7 +115,7 @@ func (c *containerdEngine) ctrToInfo(namespacedContext context.Context, containe
 			Destination: m.Destination,
 			Mode:        mode,
 			RW:          !readOnly,
-			Propagation: spec.Linux.RootfsPropagation,
+			Propagation: rootfsPropagation,
 		})
 	}
 
@@ -206,6 +212,15 @@ func (c *containerdEngine) ctrToInfo(namespacedContext context.Context, containe
 		privileged = false
 	}
 
+	var (
+		user string
+		env  []string
+	)
+	if spec.Process != nil {
+		user = strconv.FormatUint(uint64(spec.Process.User.UID), 10)
+		env = spec.Process.Env
+	}
+
 	return event.Info{
 		Container: event.Container{
 			Type:             typeContainerd.ToCTValue(),
@@ -215,13 +230,13 @@ func (c *containerdEngine) ctrToInfo(namespacedContext context.Context, containe
 			ImageDigest:      imageDigest,
 			ImageRepo:        imageRepo,
 			ImageTag:         imageTag,
-			User:             strconv.FormatUint(uint64(spec.Process.User.UID), 10),
+			User:             user,
 			CPUPeriod:        int64(cpuPeriod),
 			CPUQuota:         cpuQuota,
 			CPUShares:        int64(cpuShares),
 			CPUSetCPUCount:   cpusetCount,
 			CreatedTime:      info.CreatedAt.Unix(),
-			Env:              spec.Process.Env,
+			Env:              env,
 			FullID:           container.ID(),
 			HostIPC:          hostIPC,
 			HostNetwork:      hostNetwork,
