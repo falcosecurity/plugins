@@ -191,7 +191,7 @@ it sends the same batch again. A value of `0` refuses a request at once when the
 **Open Parameters**:
 - `http://<host>:<port>/<endpoint>`: Opens an event stream by listening on an HTTP web server
 - `https://<host>:<port>/<endpoint>`: Opens an event stream by listening on an HTTPS web server
-- `file://<filepath>`: Opens an event stream by continuously watching a file for new audit events. Handles log rotation automatically. Example: `file:///var/log/kube-apiserver/audit.log`
+- `file://<filepath>`: Opens an event stream by continuously watching a file for new audit events. Handles log rotation automatically. Incomplete lines without a trailing newline wait for the next write (and are discarded on rotation, on close, or when the file is found smaller than what was read); lines exceeding `maxEventSize` are logged once and skipped until the next newline. Example: `file:///var/log/kube-apiserver/audit.log`
 - `no scheme`: Opens an event stream by reading the events from a file on the local filesystem. The params string is interpreted as a filepath
 
 
