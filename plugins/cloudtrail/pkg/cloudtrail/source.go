@@ -89,6 +89,7 @@ type PluginInstance struct {
 	config             PluginConfig
 	cloudTrailFilesDir string
 	files              []fileInfo
+	filesMu            sync.Mutex // protects files while listKeys runs concurrently
 	curFileNum         uint32
 	evtJSONStrings     [][]byte
 	evtJSONListPos     int
@@ -218,7 +219,9 @@ func (oCtx *PluginInstance) listKeys(params listOrigin, startTS string, endTS st
 			}
 
 			var fi fileInfo = fileInfo{name: *path, isCompressed: isCompressed}
+			oCtx.filesMu.Lock()
 			oCtx.files = append(oCtx.files, fi)
+			oCtx.filesMu.Unlock()
 		}
 	}
 	return nil
