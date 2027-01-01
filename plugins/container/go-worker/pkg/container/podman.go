@@ -105,10 +105,12 @@ func (pc *podmanEngine) ctrToInfo(ctr *define.InspectContainerData) event.Info {
 
 	portMappings := make([]event.PortMapping, 0)
 	for port, portBindings := range netCfg.Ports {
-		if !strings.Contains(port, "/tcp") {
+		// Keys look like "80/tcp".
+		portNum, proto, _ := strings.Cut(port, "/")
+		if proto != "tcp" {
 			continue
 		}
-		containerPort, err := strconv.Atoi(port)
+		containerPort, err := strconv.Atoi(portNum)
 		if err != nil {
 			continue
 		}
