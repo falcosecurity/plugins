@@ -393,7 +393,7 @@ func getfieldStr(jdata *fastjson.Value, field string) (bool, string, int, int) {
 		fsval = jdata.Get("requestParameters", "reason")
 	case "ct.request.target":
 		fsval = jdata.Get("requestParameters", "target")
-	case "ct.request.documentName":
+	case "ct.request.documentname":
 		fsval = jdata.Get("requestParameters", "documentName")
 	case "ct.request.serialnumber":
 		fsval = jdata.Get("requestParameters", "serialNumber")
@@ -498,7 +498,11 @@ func getfieldStr(jdata *fastjson.Value, field string) (bool, string, int, int) {
 	case "ct.recipientaccountid":
 		fsval = jdata.Get("recipientAccountId")
 	case "ct.serviceeventdetails":
-		fsval = jdata.Get("serviceEventDetails")
+		val := jdata.Get("serviceEventDetails")
+		if val == nil {
+			return false, "", 0, 0
+		}
+		return true, string(val.MarshalTo(nil)), val.Offset(), val.Len()
 	case "ct.sharedeventid":
 		fsval = jdata.Get("sharedEventID")
 	case "ct.vpcendpointid":
@@ -516,15 +520,20 @@ func getfieldStr(jdata *fastjson.Value, field string) (bool, string, int, int) {
 	case "ct.sessioncredentialfromconsole":
 		fsval := jdata.Get("sessionCredentialFromConsole")
 		if fsval != nil {
+			// AWS documents this value as a string
 			res := "false"
 			scc, _ := fsval.Bool()
-			if scc {
+			if scc || string(fsval.GetStringBytes()) == "true" {
 				res = "true"
 			}
 			return true, res, fsval.Offset(), fsval.Len()
 		}
 	case "ct.edgedevicedetails":
-		fsval = jdata.Get("edgeDeviceDetails")
+		val := jdata.Get("edgeDeviceDetails")
+		if val == nil {
+			return false, "", 0, 0
+		}
+		return true, string(val.MarshalTo(nil)), val.Offset(), val.Len()
 	case "ct.tlsdetails.tlsversion":
 		fsval = jdata.Get("tlsDetails", "tlsVersion")
 	case "ct.tlsdetails.ciphersuite":
