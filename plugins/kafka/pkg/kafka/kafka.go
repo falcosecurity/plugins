@@ -22,6 +22,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
+	"fmt"
 	"os"
 	"time"
 
@@ -165,7 +166,14 @@ func (p *Plugin) newDialer() (*kafka.Dialer, error) {
 		return nil, err
 	}
 
-	keyPEM, err := os.ReadFile(p.pluginConfig.TlsConfig.UserCertPath)
+	// Without a key path, expect the private key next to the certificate in the same file.
+	userKeyPath := p.pluginConfig.TlsConfig.UserKeyPath
+
+	if len(userKeyPath) == 0 {
+		userKeyPath = p.pluginConfig.TlsConfig.UserCertPath
+	}
+
+	keyPEM, err := os.ReadFile(userKeyPath)
 
 	if err != nil {
 		return nil, err
@@ -180,7 +188,7 @@ func (p *Plugin) newDialer() (*kafka.Dialer, error) {
 	caCertPool := x509.NewCertPool()
 
 	if ok := caCertPool.AppendCertsFromPEM(caPEM); !ok {
-		return nil, err
+		return nil, fmt.Errorf("no valid CA certificate found in %q", p.pluginConfig.TlsConfig.CaCertPath)
 	}
 
 	tlsConfig := &tls.Config{
