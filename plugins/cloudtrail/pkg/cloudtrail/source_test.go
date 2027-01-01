@@ -1,6 +1,16 @@
 package cloudtrail
 
-import "testing"
+import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
+)
 
 func TestExtractRecordStrings(t *testing.T) {
 	tests := []struct {
@@ -61,5 +71,63 @@ func TestExtractRecordStrings(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Regions are listed concurrently, and every file they return must be kept.
+func TestOpenS3KeepsFilesOfAllRegions(t *testing.T) {
+	const (
+		regions        = 16
+		filesPerRegion = 1000
+		rounds         = 3
+		trailPrefix    = "trail/AWSLogs/111111111111/CloudTrail/"
+	)
+
+	for round := 0; round < rounds; round++ {
+		// Answer the region listings together, so that their results are
+		// processed at the same time.
+		var pending sync.WaitGroup
+		pending.Add(regions)
+
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			prefix := r.URL.Query().Get("prefix")
+
+			var body strings.Builder
+			body.WriteString(`<ListBucketResult><IsTruncated>false</IsTruncated>`)
+			if prefix == trailPrefix {
+				for i := 0; i < regions; i++ {
+					fmt.Fprintf(&body, `<CommonPrefixes><Prefix>%sregion-%d/</Prefix></CommonPrefixes>`, prefix, i)
+				}
+			} else {
+				for i := 0; i < filesPerRegion; i++ {
+					fmt.Fprintf(&body, `<Contents><Key>%s%d.json.gz</Key></Contents>`, prefix, i)
+				}
+				pending.Done()
+				pending.Wait()
+			}
+			body.WriteString(`</ListBucketResult>`)
+			fmt.Fprint(w, body.String())
+		}))
+
+		oCtx := &PluginInstance{config: PluginConfig{S3DownloadConcurrency: regions}}
+		oCtx.s3.client = s3.New(s3.Options{
+			Region:       "us-east-1",
+			BaseEndpoint: aws.String(srv.URL),
+			UsePathStyle: true,
+			Credentials:  aws.AnonymousCredentials{},
+		})
+		err := oCtx.openS3("s3://bucket/" + trailPrefix)
+		srv.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		names := make(map[string]struct{})
+		for _, f := range oCtx.files {
+			names[f.name] = struct{}{}
+		}
+		if len(names) != regions*filesPerRegion {
+			t.Errorf("round %d: got %d files, want %d", round, len(names), regions*filesPerRegion)
+		}
 	}
 }
