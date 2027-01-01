@@ -37,16 +37,14 @@ static const char* reader_get_table_name(ss_plugin_table_t* t)
 
 static uint64_t reader_get_table_size(ss_plugin_table_t* t)
 {
-    auto containers = static_cast<std::unordered_map<
-            std::string, std::shared_ptr<const container_info>>*>(t);
+    auto containers = static_cast<container_cache*>(t);
     return containers->size();
 }
 
 static ss_plugin_table_entry_t*
 reader_get_table_entry(ss_plugin_table_t* t, const ss_plugin_state_data* key)
 {
-    auto containers = static_cast<std::unordered_map<
-            std::string, std::shared_ptr<const container_info>>*>(t);
+    auto containers = static_cast<container_cache*>(t);
     if(containers->count(key->str) == 0)
     {
         return nullptr;
@@ -96,8 +94,7 @@ static ss_plugin_bool
 reader_iterate_entries(ss_plugin_table_t* t, ss_plugin_table_iterator_func_t it,
                        ss_plugin_table_iterator_state_t* s)
 {
-    auto containers = static_cast<std::unordered_map<
-            std::string, std::shared_ptr<const container_info>>*>(t);
+    auto containers = static_cast<container_cache*>(t);
     bool ret = true;
     for(const auto& c : *containers)
     {
@@ -143,8 +140,7 @@ static ss_plugin_table_field_t* add_table_field(ss_plugin_table_t* _t,
 
 static ss_plugin_rc clear_table(ss_plugin_table_t* t)
 {
-    auto containers = static_cast<std::unordered_map<
-            std::string, std::shared_ptr<const container_info>>*>(t);
+    auto containers = static_cast<container_cache*>(t);
     containers->clear();
     return SS_PLUGIN_SUCCESS;
 }
@@ -152,14 +148,8 @@ static ss_plugin_rc clear_table(ss_plugin_table_t* t)
 static ss_plugin_rc erase_table_entry(ss_plugin_table_t* t,
                                       const ss_plugin_state_data* key)
 {
-    auto containers = static_cast<std::unordered_map<
-            std::string, std::shared_ptr<const container_info>>*>(t);
-    if(containers->count(key->str) == 0)
-    {
-        return SS_PLUGIN_FAILURE;
-    }
-    containers->erase(key->str);
-    return SS_PLUGIN_SUCCESS;
+    auto containers = static_cast<container_cache*>(t);
+    return containers->erase(key->str) ? SS_PLUGIN_SUCCESS : SS_PLUGIN_FAILURE;
 }
 
 static ss_plugin_table_entry_t* create_table_entry(ss_plugin_table_t* t)

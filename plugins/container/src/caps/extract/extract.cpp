@@ -826,7 +826,7 @@ bool my_plugin::extract(const falcosecurity::extract_fields_input &in)
             auto sandbox_id = cinfo->m_pod_sandbox_id.substr(0, SHORT_ID_LEN);
             if(m_containers.count(sandbox_id) > 0)
             {
-                sandbox_container_info = m_containers[sandbox_id];
+                sandbox_container_info = m_containers.at(sandbox_id);
             }
         }
         if(field_id == TYPE_K8S_POD_LABEL)
@@ -866,7 +866,7 @@ bool my_plugin::extract(const falcosecurity::extract_fields_input &in)
             auto sandbox_id = cinfo->m_pod_sandbox_id.substr(0, SHORT_ID_LEN);
             if(m_containers.count(sandbox_id) > 0)
             {
-                auto &sandbox_container_info = m_containers[sandbox_id];
+                auto &sandbox_container_info = m_containers.at(sandbox_id);
                 req.set_value(sandbox_container_info->m_container_ip);
             }
         }
@@ -881,7 +881,7 @@ bool my_plugin::extract(const falcosecurity::extract_fields_input &in)
             auto sandbox_id = cinfo->m_pod_sandbox_id.substr(0, SHORT_ID_LEN);
             if(m_containers.count(sandbox_id) > 0)
             {
-                auto &sandbox_container_info = m_containers[sandbox_id];
+                auto &sandbox_container_info = m_containers.at(sandbox_id);
                 req.set_value(sandbox_container_info->m_pod_sandbox_cniresult);
             }
         }

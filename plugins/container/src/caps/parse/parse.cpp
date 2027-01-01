@@ -89,7 +89,7 @@ bool my_plugin::parse_async_event(const falcosecurity::parse_event_input& in)
     {
         m_logger.log(fmt::format("Adding container: {}", cinfo->m_id),
                      falcosecurity::_internal::SS_PLUGIN_LOG_SEV_TRACE);
-        m_containers[cinfo->m_id] = cinfo;
+        m_containers.set(cinfo->m_id, cinfo);
         // We cache the container here since "container" events can be parsed
         // **before** we even attached a container_id to the thread (since no
         // thread has be spawned in the container yet). This allows us to
@@ -109,15 +109,6 @@ bool my_plugin::parse_async_event(const falcosecurity::parse_event_input& in)
         m_asked_containers.erase(cinfo->m_id);
     }
 
-    // Update n_containers metric
-    m_metrics.at(0).set_value((uint64_t)m_containers.size() - 1);
-
-    // Update n_missing metric
-    auto val = m_metrics.at(1).value.u64;
-    if(!cinfo->m_is_pod_sandbox && cinfo->m_image.empty())
-    {
-        m_metrics.at(1).set_value(val + 1);
-    }
     return true;
 }
 
@@ -143,7 +134,7 @@ bool my_plugin::parse_container_event(
     m_logger.log(fmt::format("Adding container from old container event: {}",
                              cinfo->m_id),
                  falcosecurity::_internal::SS_PLUGIN_LOG_SEV_TRACE);
-    m_containers[id] = cinfo;
+    m_containers.set(id, cinfo);
     m_last_container = {evt.get_num(), cinfo};
     return true;
 }
@@ -162,7 +153,7 @@ bool my_plugin::parse_container_json_event(
             fmt::format("Adding container from old container_json event: {}",
                         cinfo->m_id),
             falcosecurity::_internal::SS_PLUGIN_LOG_SEV_TRACE);
-    m_containers[cinfo->m_id] = cinfo;
+    m_containers.set(cinfo->m_id, cinfo);
     m_last_container = {evt.get_num(), cinfo};
     return true;
 }
@@ -189,7 +180,7 @@ bool my_plugin::parse_container_json_2_event(
             fmt::format("Adding container from old container_json_2 event: {}",
                         cinfo->m_id),
             falcosecurity::_internal::SS_PLUGIN_LOG_SEV_TRACE);
-    m_containers[cinfo->m_id] = cinfo;
+    m_containers.set(cinfo->m_id, cinfo);
     m_last_container = {evt.get_num(), cinfo};
     return true;
 }

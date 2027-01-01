@@ -17,6 +17,7 @@ limitations under the License.
 
 #include <asked_containers.h>
 #include <consts.h>
+#include <container_cache.h>
 #include <macros.h>
 #include <matchers/matcher.h>
 #include <unordered_map>
@@ -120,8 +121,7 @@ class my_plugin
 
     private:
     // State table
-    std::unordered_map<std::string, std::shared_ptr<const container_info>>
-            m_containers;
+    container_cache m_containers;
     // Last container enriched from an async event parsing.
     // Used to extract container info from aforementioned async events.
     std::pair<uint64_t, std::shared_ptr<const container_info>> m_last_container;

@@ -53,7 +53,7 @@ bool my_plugin::start_async_events(
     // Merge back pre-existing containers to our cache
     for(const auto &c : s_preexisting_containers)
     {
-        m_containers.insert(c);
+        m_containers.insert(c.first, c.second);
         m_logger.log(fmt::format("Added pre-existing container: {}", c.first),
                      falcosecurity::_internal::SS_PLUGIN_LOG_SEV_TRACE);
     }
