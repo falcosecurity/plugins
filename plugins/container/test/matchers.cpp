@@ -178,6 +178,19 @@ INSTANTIATE_TEST_SUITE_P(
                  .expected_container_id = "0123456789ab",
                  .should_match = true},
 
+                // Kiri CRI with the systemd cgroup driver:
+                // /kubepods.slice/.../kiri-<64-hex-id>.scope .
+                {.name = "kiri_systemd_scope",
+                 .cgroup = "/kubepods.slice/kubepods-burstable.slice/"
+                           "kubepods-burstable-pod12345678_1234_1234_1234_"
+                           "1234567890ab.slice/"
+                           "kiri-"
+                           "0123456789abcdef0123456789abcdef0123456789abcdef012"
+                           "3456789abcdef."
+                           "scope",
+                 .expected_container_id = "0123456789ab",
+                 .should_match = true},
+
                 // Edge cases and failures
                 {.name = "empty_cgroup", .cgroup = "/", .should_match = false},
                 {.name = "container_id_too_long",

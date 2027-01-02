@@ -11,6 +11,7 @@ constexpr const cgroup_layout CRI_CGROUP_LAYOUT[] = {
         {":cri-containerd:", ""}, // containerd without "SystemdCgroup = true"
         {"/docker-", ".scope"},   // systemd docker in cri-dockerd scenario
         {"/nerdctl-", ".scope"},  // systemd nerdctl (managed containerd)
+        {"/kiri-", ".scope"},     // systemd kiri CRI
         {nullptr, nullptr}};
 
 bool cri::resolve(const std::string& cgroup, std::string& container_id)
