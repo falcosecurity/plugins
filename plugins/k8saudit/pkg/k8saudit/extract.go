@@ -349,7 +349,7 @@ func (e *Plugin) ExtractFromJSON(req sdk.ExtractRequest, jsonValue *fastjson.Val
 	case "ka.useragent":
 		return e.extractFromKeys(req, jsonValue, "userAgent")
 	case "ka.sourceips":
-		return e.extractRulesField(req, jsonValue, "sourceIPs")
+		return e.extractFromKeys(req, jsonValue, "sourceIPs")
 	case "ka.cluster.name":
 		return e.extractFromKeys(req, jsonValue, "annotations", "cluster_name")
 	default:
